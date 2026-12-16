@@ -43,6 +43,9 @@
   font-weight: 650;
   letter-spacing: .02em;
   color: #bdc5c1;
+  height: 100%;
+  cursor: move;
+  -webkit-user-select: none;
 }
 
 .titlebar-glyph {
@@ -60,6 +63,7 @@
 .window-controls {
   height: 100%;
   display: flex;
+  z-index: 10;
 }
 
 .window-controls button {

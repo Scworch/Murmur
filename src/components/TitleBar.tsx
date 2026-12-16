@@ -4,13 +4,22 @@ import { Icon } from './Icon'
 export function TitleBar() {
   const window = getCurrentWindow()
 
+  const handleDrag = (event: React.MouseEvent<HTMLDivElement>) => {
+    if (event.button === 0) {
+      void window.startDragging()
+    }
+  }
+
   return (
-    <header className="titlebar" data-tauri-drag-region>
-      <div className="titlebar-name" data-tauri-drag-region>
+    <header className="titlebar">
+      <div
+        className="titlebar-name"
+        onMouseDown={handleDrag}
+      >
         <span className="titlebar-glyph">M</span>
         <span>Murmur</span>
       </div>
-      <div className="window-controls">
+      <div className="window-controls" onMouseDown={(event) => event.stopPropagation()}>
         <button type="button" onClick={() => void window.minimize()} aria-label="Minimize">
           <Icon name="minimize" size={15} />
         </button>
