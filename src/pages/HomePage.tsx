@@ -1,22 +1,58 @@
 import { Icon } from '../components/Icon'
 import { StatusChip } from '../components/StatusChip'
+import type { CapabilityStatus, LoadStatus, RuntimeStatus } from '../types'
 
-export function HomePage({ databaseReady }: { databaseReady: boolean }) {
+interface HomePageProps {
+  databaseStatus: LoadStatus
+  databaseError: string | null
+  runtimeStatusState: LoadStatus
+  runtimeStatus: RuntimeStatus | null
+  runtimeError: string | null
+}
+
+function capabilityDetail(
+  capability: CapabilityStatus | undefined,
+  loadStatus: LoadStatus,
+  unavailableDetail: string,
+): string {
+  if (capability) return capability.detail
+  if (loadStatus === 'loading') return 'Checking desktop runtime'
+  if (loadStatus === 'unavailable') return unavailableDetail
+  return 'Status unavailable'
+}
+
+function databaseLabel(status: LoadStatus): string {
+  switch (status) {
+    case 'loading': return 'Checking…'
+    case 'ready': return 'Connected'
+    case 'error': return 'Unavailable'
+    case 'unavailable': return 'Desktop app required'
+  }
+}
+
+export function HomePage({
+  databaseStatus,
+  databaseError,
+  runtimeStatusState,
+  runtimeStatus,
+  runtimeError,
+}: HomePageProps) {
   return (
     <div className="page home-page">
       <header className="page-heading">
         <div>
-          <p className="eyebrow">LIVE DESKTOP WORKSPACE</p>
           <h1>Capture workspace</h1>
         </div>
-        <StatusChip label="Microphone" detail="System default" />
+        <StatusChip
+          label="Microphone"
+          detail={capabilityDetail(runtimeStatus?.microphone, runtimeStatusState, 'Audio engine not implemented')}
+        />
       </header>
 
       <div className="home-grid">
         <section className="session-card panel">
           <div className="panel-heading">
             <div>
-              <p className="eyebrow">CURRENT SESSION</p>
               <h2>No active session</h2>
             </div>
             <span className="idle-badge">IDLE</span>
@@ -48,28 +84,40 @@ export function HomePage({ databaseReady }: { databaseReady: boolean }) {
 
         <aside className="runtime-column">
           <section className="panel compact-panel">
-            <p className="eyebrow">SPEECH ENGINE</p>
+            <h3 className="panel-title">Speech engine</h3>
             <div className="provider-row">
               <div className="provider-icon"><Icon name="spark" size={18} /></div>
               <div>
-                <strong>ASR Provider</strong>
-                <span>Not configured</span>
+                <strong>ASR</strong>
+                <span>{capabilityDetail(runtimeStatus?.asr, runtimeStatusState, 'No local ASR model configured')}</span>
               </div>
             </div>
           </section>
 
           <section className="panel compact-panel">
-            <p className="eyebrow">AI RUNTIME</p>
-            <StatusChip label="AI Runtime" detail="Ready for integration" tone="ready" />
+            <h3 className="panel-title">AI runtime</h3>
+            <StatusChip
+              label="Local AI"
+              detail={capabilityDetail(runtimeStatus?.aiRuntime, runtimeStatusState, 'AI runtime not implemented')}
+              tone={runtimeStatus?.aiRuntime.state === 'ready' ? 'ready' : 'muted'}
+            />
           </section>
 
           <section className="panel compact-panel">
-            <p className="eyebrow">SYSTEM</p>
+            <h3 className="panel-title">System status</h3>
             <div className="system-list">
-              <div><span>Database</span><strong>{databaseReady ? 'Connected' : 'Starting'}</strong></div>
-              <div><span>Tray</span><strong>Active</strong></div>
-              <div><span>Hotkey</span><strong>Ctrl+Shift+Space</strong></div>
+              <div><span>Database</span><strong>{databaseLabel(databaseStatus)}</strong></div>
+              <div>
+                <span>Tray</span>
+                <strong>{capabilityDetail(runtimeStatus?.tray, runtimeStatusState, 'Desktop app required')}</strong>
+              </div>
+              <div>
+                <span>Hotkey</span>
+                <strong>{capabilityDetail(runtimeStatus?.globalShortcut, runtimeStatusState, 'Desktop app required')}</strong>
+              </div>
             </div>
+            {databaseError ? <p className="inline-error" role="alert">Database unavailable: {databaseError}</p> : null}
+            {runtimeError ? <p className="inline-error" role="alert">Runtime status unavailable: {runtimeError}</p> : null}
           </section>
         </aside>
       </div>

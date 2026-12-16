@@ -1,8 +1,13 @@
+import { isTauri } from '@tauri-apps/api/core'
 import Database from '@tauri-apps/plugin-sql'
 
 let database: Database | null = null
 
 export async function initializeDatabase(): Promise<Database> {
+  if (!isTauri()) {
+    throw new Error('SQLite is available only in the Murmur desktop app.')
+  }
+
   if (!database) {
     database = await Database.load('sqlite:murmur.db')
   }

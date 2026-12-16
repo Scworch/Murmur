@@ -1,17 +1,69 @@
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 use tauri::Manager;
 
+#[derive(Clone, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct CapabilityStatus {
+  state: CapabilityState,
+  detail: String,
+}
+
+#[derive(Clone, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+enum CapabilityState {
+  Ready,
+  NotImplemented,
+  NotConfigured,
+}
+
+#[derive(Clone, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct RuntimeStatus {
+  microphone: CapabilityStatus,
+  tray: CapabilityStatus,
+  global_shortcut: CapabilityStatus,
+  asr: CapabilityStatus,
+  ai_runtime: CapabilityStatus,
+}
+
+#[tauri::command]
+fn get_runtime_status(status: tauri::State<'_, RuntimeStatus>) -> RuntimeStatus {
+  status.inner().clone()
+}
+
+impl CapabilityStatus {
+  fn ready(detail: &str) -> Self {
+    Self {
+      state: CapabilityState::Ready,
+      detail: detail.to_string(),
+    }
+  }
+
+  fn not_implemented(detail: &str) -> Self {
+    Self {
+      state: CapabilityState::NotImplemented,
+      detail: detail.to_string(),
+    }
+  }
+
+  fn not_configured(detail: &str) -> Self {
+    Self {
+      state: CapabilityState::NotConfigured,
+      detail: detail.to_string(),
+    }
+  }
+}
+
 pub fn run() {
   tauri::Builder::default()
     .plugin(
       tauri_plugin_sql::Builder::default()
         .add_migrations(
           "sqlite:murmur.db",
-          vec![
-            tauri_plugin_sql::Migration {
-              version: 1,
-              description: "create base sessions and transcript tables",
-              sql: r#"
+          vec![tauri_plugin_sql::Migration {
+            version: 1,
+            description: "create base sessions and transcript tables",
+            sql: r#"
                 CREATE TABLE IF NOT EXISTS sessions (
                   id INTEGER PRIMARY KEY AUTOINCREMENT,
                   title TEXT NOT NULL,
@@ -36,9 +88,8 @@ pub fn run() {
                 CREATE INDEX IF NOT EXISTS idx_transcript_segments_session
                   ON transcript_segments(session_id);
               "#,
-              kind: tauri_plugin_sql::MigrationKind::Up,
-            }
-          ],
+            kind: tauri_plugin_sql::MigrationKind::Up,
+          }],
         )
         .build(),
     )
@@ -48,10 +99,11 @@ pub fn run() {
         .with_shortcut("Control+Shift+Space")
         .expect("failed to configure the Murmur global shortcut")
         .with_handler(|app, shortcut, event| {
-          if shortcut.matches(tauri_plugin_global_shortcut::Modifiers::CONTROL
-            | tauri_plugin_global_shortcut::Modifiers::SHIFT,
-            tauri_plugin_global_shortcut::Code::Space)
-          {
+          if shortcut.matches(
+            tauri_plugin_global_shortcut::Modifiers::CONTROL
+              | tauri_plugin_global_shortcut::Modifiers::SHIFT,
+            tauri_plugin_global_shortcut::Code::Space,
+          ) {
             if event.state == tauri_plugin_global_shortcut::ShortcutState::Pressed {
               if let Some(window) = app.get_webview_window("main") {
                 let _ = window.show();
@@ -62,6 +114,7 @@ pub fn run() {
         })
         .build()
     })
+    .invoke_handler(tauri::generate_handler![get_runtime_status])
     .setup(|app| {
       use tauri::menu::{Menu, MenuItem};
       use tauri::tray::TrayIconBuilder;
@@ -82,6 +135,14 @@ pub fn run() {
           _ => {}
         })
         .build(app)?;
+
+      app.manage(RuntimeStatus {
+        microphone: CapabilityStatus::not_implemented("Audio engine not implemented"),
+        tray: CapabilityStatus::ready("Active"),
+        global_shortcut: CapabilityStatus::ready("Ctrl+Shift+Space registered"),
+        asr: CapabilityStatus::not_configured("No local ASR model configured"),
+        ai_runtime: CapabilityStatus::not_implemented("AI runtime not implemented"),
+      });
 
       if cfg!(debug_assertions) {
         app.handle().plugin(

@@ -1,9 +1,25 @@
 export type Page = 'home' | 'sessions' | 'settings'
+export type LoadStatus = 'loading' | 'ready' | 'error' | 'unavailable'
+
+export type CapabilityState = 'ready' | 'notImplemented' | 'notConfigured'
+
+export interface CapabilityStatus {
+  state: CapabilityState
+  detail: string
+}
+
+export interface RuntimeStatus {
+  microphone: CapabilityStatus
+  tray: CapabilityStatus
+  globalShortcut: CapabilityStatus
+  asr: CapabilityStatus
+  aiRuntime: CapabilityStatus
+}
 
 export interface AppSettings {
   microphone: string
   recordingMode: 'Continuous' | 'Push to talk'
-  asrProvider: 'Local (not configured)' | 'Cloud (not configured)'
+  asrProvider: 'Local (not configured)'
   interfaceMode: 'Dark' | 'Light'
   modelDirectory: string
   performanceMode: 'Balanced' | 'Efficiency' | 'Quality'

@@ -1,63 +1,90 @@
 import { useEffect, useState } from 'react'
+import { isTauri } from '@tauri-apps/api/core'
 import './App.css'
 import { Sidebar } from './components/Sidebar'
 import { HomePage } from './pages/HomePage'
 import { SessionsPage } from './pages/SessionsPage'
 import { SettingsPage } from './pages/SettingsPage'
 import { initializeDatabase } from './database/client'
+import { getRuntimeStatus } from './commands/runtime'
 import { settingsStore } from './configuration/settings'
-import type { AppSettings, Page } from './types'
-
-const defaultSettings: AppSettings = {
-  microphone: 'System default',
-  recordingMode: 'Continuous',
-  asrProvider: 'Local (not configured)',
-  interfaceMode: 'Dark',
-  modelDirectory: '',
-  performanceMode: 'Balanced',
-  startMinimized: false,
-  globalShortcut: 'Ctrl+Shift+Space',
-}
+import type { LoadStatus, Page, RuntimeStatus } from './types'
 
 function App() {
   const [page, setPage] = useState<Page>('home')
-  const [settings, setSettings] = useState<AppSettings>(defaultSettings)
-  const [databaseReady, setDatabaseReady] = useState(false)
-  const [error, setError] = useState<string | null>(null)
+  const [isDesktopApp] = useState(() => isTauri())
+  const [databaseStatus, setDatabaseStatus] = useState<LoadStatus>(isDesktopApp ? 'loading' : 'unavailable')
+  const [databaseError, setDatabaseError] = useState<string | null>(null)
+  const [preferencesStatus, setPreferencesStatus] = useState<LoadStatus>(isDesktopApp ? 'loading' : 'unavailable')
+  const [preferencesError, setPreferencesError] = useState<string | null>(null)
+  const [runtimeStatusState, setRuntimeStatusState] = useState<LoadStatus>(isDesktopApp ? 'loading' : 'unavailable')
+  const [runtimeStatus, setRuntimeStatus] = useState<RuntimeStatus | null>(null)
+  const [runtimeError, setRuntimeError] = useState<string | null>(null)
 
   useEffect(() => {
-    void Promise.all([initializeDatabase(), settingsStore.load()])
-      .then(([, saved]) => {
-        setSettings({ ...defaultSettings, ...saved })
-        setDatabaseReady(true)
+    if (!isDesktopApp) return
+
+    let active = true
+
+    void initializeDatabase()
+      .then(() => {
+        if (active) setDatabaseStatus('ready')
       })
       .catch((reason: unknown) => {
-        setError(reason instanceof Error ? reason.message : 'Failed to initialize Murmur')
+        if (!active) return
+        setDatabaseStatus('error')
+        setDatabaseError(reason instanceof Error ? reason.message : 'Unexpected SQLite initialization error.')
       })
 
-  }, [])
+    void settingsStore.load()
+      .then(() => {
+        if (active) setPreferencesStatus('ready')
+      })
+      .catch((reason: unknown) => {
+        if (!active) return
+        setPreferencesStatus('error')
+        setPreferencesError(reason instanceof Error ? reason.message : 'Unexpected preferences storage error.')
+      })
 
-  const updateSettings = (next: AppSettings) => {
-    setSettings(next)
-    void settingsStore.save(next).catch((reason: unknown) => {
-      setError(reason instanceof Error ? reason.message : 'Failed to save settings')
-    })
-  }
+    void getRuntimeStatus()
+      .then((status) => {
+        if (!active) return
+        setRuntimeStatus(status)
+        setRuntimeStatusState('ready')
+      })
+      .catch((reason: unknown) => {
+        if (!active) return
+        setRuntimeStatusState('error')
+        setRuntimeError(reason instanceof Error ? reason.message : 'Unexpected runtime status error.')
+      })
+
+    return () => {
+      active = false
+    }
+  }, [isDesktopApp])
 
   return (
     <main className="app-shell">
-      <Sidebar page={page} onNavigate={setPage} />
+      <Sidebar page={page} onNavigate={setPage} runtimeStatusState={runtimeStatusState} />
       <section className="workspace">
-        {error ? (
-          <div className="startup-error" role="alert">
-            <strong>Initialization error</strong>
-            <span>{error}</span>
-          </div>
+        {page === 'home' ? (
+          <HomePage
+            databaseStatus={databaseStatus}
+            databaseError={databaseError}
+            runtimeStatusState={runtimeStatusState}
+            runtimeStatus={runtimeStatus}
+            runtimeError={runtimeError}
+          />
         ) : null}
-        {page === 'home' ? <HomePage databaseReady={databaseReady} /> : null}
         {page === 'sessions' ? <SessionsPage /> : null}
         {page === 'settings' ? (
-          <SettingsPage settings={settings} onChange={updateSettings} />
+          <SettingsPage
+            preferencesStatus={preferencesStatus}
+            preferencesError={preferencesError}
+            runtimeStatusState={runtimeStatusState}
+            runtimeStatus={runtimeStatus}
+            runtimeError={runtimeError}
+          />
         ) : null}
       </section>
     </main>

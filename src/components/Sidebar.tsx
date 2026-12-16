@@ -1,9 +1,10 @@
-import type { Page } from '../types'
+import type { LoadStatus, Page } from '../types'
 import { Icon } from './Icon'
 
 interface SidebarProps {
   page: Page
   onNavigate: (page: Page) => void
+  runtimeStatusState: LoadStatus
 }
 
 const items: Array<{ id: Page; label: string; icon: 'home' | 'sessions' | 'settings' }> = [
@@ -12,7 +13,16 @@ const items: Array<{ id: Page; label: string; icon: 'home' | 'sessions' | 'setti
   { id: 'settings', label: 'Settings', icon: 'settings' },
 ]
 
-export function Sidebar({ page, onNavigate }: SidebarProps) {
+const runtimeLabels: Record<LoadStatus, string> = {
+  loading: 'Checking desktop runtime',
+  ready: 'Desktop runtime connected',
+  error: 'Runtime status unavailable',
+  unavailable: 'Desktop app required',
+}
+
+export function Sidebar({ page, onNavigate, runtimeStatusState }: SidebarProps) {
+  const runtimeLabel = runtimeLabels[runtimeStatusState]
+
   return (
     <aside className="sidebar">
       <div className="brand-mark" aria-label="Murmur">
@@ -33,8 +43,13 @@ export function Sidebar({ page, onNavigate }: SidebarProps) {
           </button>
         ))}
       </nav>
-      <div className="runtime-dot" title="Runtime offline">
-        <span />
+      <div
+        className={`runtime-dot runtime-dot-${runtimeStatusState}`}
+        role="status"
+        aria-label={runtimeLabel}
+        title={runtimeLabel}
+      >
+        <span aria-hidden="true" />
       </div>
     </aside>
   )

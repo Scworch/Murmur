@@ -1,95 +1,115 @@
-import type { AppSettings } from '../types'
+import type { CapabilityStatus, LoadStatus, RuntimeStatus } from '../types'
 
 interface SettingsPageProps {
-  settings: AppSettings
-  onChange: (settings: AppSettings) => void
+  preferencesStatus: LoadStatus
+  preferencesError: string | null
+  runtimeStatusState: LoadStatus
+  runtimeStatus: RuntimeStatus | null
+  runtimeError: string | null
 }
 
-export function SettingsPage({ settings, onChange }: SettingsPageProps) {
-  const update = <K extends keyof AppSettings>(key: K, value: AppSettings[K]) => {
-    onChange({ ...settings, [key]: value })
-  }
+function statusDetail(status: CapabilityStatus | undefined, loadStatus: LoadStatus, unavailableDetail: string): string {
+  if (status) return status.detail
+  if (loadStatus === 'loading') return 'Checking desktop runtime'
+  if (loadStatus === 'unavailable') return unavailableDetail
+  return 'Status unavailable'
+}
 
+function SettingRow({ label, value, detail }: { label: string; value: string; detail?: string }) {
+  return (
+    <div className="settings-row">
+      <span>{label}</span>
+      <div>
+        <strong>{value}</strong>
+        {detail ? <small>{detail}</small> : null}
+      </div>
+    </div>
+  )
+}
+
+function preferencesLabel(status: LoadStatus): string {
+  switch (status) {
+    case 'loading': return 'Checking local preferences'
+    case 'ready': return 'Local preferences available'
+    case 'error': return 'Preferences unavailable'
+    case 'unavailable': return 'Desktop app required'
+  }
+}
+
+export function SettingsPage({
+  preferencesStatus,
+  preferencesError,
+  runtimeStatusState,
+  runtimeStatus,
+  runtimeError,
+}: SettingsPageProps) {
   return (
     <div className="page settings-page">
       <header className="page-heading">
         <div>
-          <p className="eyebrow">PREFERENCES</p>
           <h1>Settings</h1>
         </div>
-        <span className="saved-indicator"><span /> Saved locally</span>
+        <span className={`saved-indicator ${preferencesStatus}`}>
+          <span />
+          {preferencesLabel(preferencesStatus)}
+        </span>
       </header>
+
+      {preferencesError ? <p className="inline-error" role="alert">Local preferences unavailable: {preferencesError}</p> : null}
+      {runtimeError ? <p className="inline-error" role="alert">Runtime status unavailable: {runtimeError}</p> : null}
 
       <div className="settings-grid">
         <section className="panel settings-section">
           <div className="settings-section-heading">
-            <span>01</span>
             <div><h2>Capture</h2><p>Audio input and recording behavior</p></div>
           </div>
-          <label>
-            <span>Microphone</span>
-            <select value={settings.microphone} onChange={(event) => update('microphone', event.target.value)}>
-              <option>System default</option>
-            </select>
-          </label>
-          <label>
-            <span>Recording mode</span>
-            <select value={settings.recordingMode} onChange={(event) => update('recordingMode', event.target.value as AppSettings['recordingMode'])}>
-              <option>Continuous</option>
-              <option>Push to talk</option>
-            </select>
-          </label>
+          <SettingRow
+            label="Microphone"
+            value={statusDetail(runtimeStatus?.microphone, runtimeStatusState, 'Audio engine not implemented')}
+            detail="Device selection will be available when audio input is implemented."
+          />
+          <SettingRow
+            label="Recording mode"
+            value="Unavailable in this build"
+            detail="Always Listening and Push-to-talk require the audio engine."
+          />
         </section>
 
         <section className="panel settings-section">
           <div className="settings-section-heading">
-            <span>02</span>
             <div><h2>Speech & AI</h2><p>Providers and local resources</p></div>
           </div>
-          <label>
-            <span>ASR provider</span>
-            <select value={settings.asrProvider} onChange={(event) => update('asrProvider', event.target.value as AppSettings['asrProvider'])}>
-              <option>Local (not configured)</option>
-              <option>Cloud (not configured)</option>
-            </select>
-          </label>
-          <label>
-            <span>Local model directory</span>
-            <input value={settings.modelDirectory} onChange={(event) => update('modelDirectory', event.target.value)} placeholder="No local model path" />
-          </label>
+          <SettingRow
+            label="ASR provider"
+            value={statusDetail(runtimeStatus?.asr, runtimeStatusState, 'No local ASR model configured')}
+            detail="Only local processing is planned; no cloud provider is offered."
+          />
+          <SettingRow
+            label="Local model directory"
+            value="Unavailable in this build"
+            detail="Model selection and loading are not implemented."
+          />
         </section>
 
         <section className="panel settings-section">
           <div className="settings-section-heading">
-            <span>03</span>
             <div><h2>Application</h2><p>Interface and system behavior</p></div>
           </div>
-          <label>
-            <span>Interface</span>
-            <select value={settings.interfaceMode} onChange={(event) => update('interfaceMode', event.target.value as AppSettings['interfaceMode'])}>
-              <option>Dark</option>
-              <option>Light</option>
-            </select>
-          </label>
-          <label>
-            <span>Performance mode</span>
-            <select value={settings.performanceMode} onChange={(event) => update('performanceMode', event.target.value as AppSettings['performanceMode'])}>
-              <option>Balanced</option>
-              <option>Efficiency</option>
-              <option>Quality</option>
-            </select>
-          </label>
-          <label className="toggle-row">
-            <span>
-              <strong>Start minimized</strong>
-              <small>Future startup option</small>
-            </span>
-            <input type="checkbox" checked={settings.startMinimized} onChange={(event) => update('startMinimized', event.target.checked)} />
-          </label>
-          <label>
-            <span>Global shortcut</span>
-            <input value={settings.globalShortcut} readOnly />
-          </label>
+          <SettingRow label="Interface" value="Dark" detail="The dark interface is the only supported theme." />
+          <SettingRow
+            label="Performance mode"
+            value="Default"
+            detail="Performance profiles are not implemented."
+          />
+          <SettingRow
+            label="Start minimized"
+            value="Unavailable in this build"
+            detail="Startup behavior is not implemented."
+          />
+          <SettingRow
+            label="Global shortcut"
+            value={statusDetail(runtimeStatus?.globalShortcut, runtimeStatusState, 'Desktop app required')}
+          />
         </section>
       </div>
     </div>

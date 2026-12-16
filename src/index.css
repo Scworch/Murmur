@@ -2,6 +2,7 @@
 
 :root {
   font-family: "Segoe UI Variable", "Segoe UI", sans-serif;
+  font-size: 14px;
   color: #f4f6f8;
   background: #0d1013;
   font-synthesis: none;
@@ -31,4 +32,38 @@ select {
 
 button {
   cursor: pointer;
+}
+
+:focus-visible {
+  outline: 2px solid #b9e4c9;
+  outline-offset: 3px;
+}
+
+::selection {
+  color: #0d1013;
+  background: #b9e4c9;
+}
+
+input {
+  caret-color: #b9e4c9;
+}
+
+* {
+  scrollbar-color: #57635d #111518;
+  scrollbar-width: thin;
+}
+
+::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+
+::-webkit-scrollbar-track {
+  background: #111518;
+}
+
+::-webkit-scrollbar-thumb {
+  border: 2px solid #111518;
+  border-radius: 999px;
+  background: #57635d;
 }
