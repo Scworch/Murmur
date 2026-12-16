@@ -1,8 +1,6 @@
 import { useEffect, useState } from 'react'
-import { getCurrentWindow } from '@tauri-apps/api/window'
 import './App.css'
 import { Sidebar } from './components/Sidebar'
-import { TitleBar } from './components/TitleBar'
 import { HomePage } from './pages/HomePage'
 import { SessionsPage } from './pages/SessionsPage'
 import { SettingsPage } from './pages/SettingsPage'
@@ -37,13 +35,6 @@ function App() {
         setError(reason instanceof Error ? reason.message : 'Failed to initialize Murmur')
       })
 
-    const unlisten = getCurrentWindow().onCloseRequested((event) => {
-      event.preventDefault()
-      void getCurrentWindow().hide()
-    })
-    return () => {
-      void unlisten.then((dispose) => dispose())
-    }
   }, [])
 
   const updateSettings = (next: AppSettings) => {
@@ -55,7 +46,6 @@ function App() {
 
   return (
     <main className="app-shell">
-      <TitleBar />
       <Sidebar page={page} onNavigate={setPage} />
       <section className="workspace">
         {error ? (
