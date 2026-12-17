@@ -194,6 +194,7 @@ fn capture_supervisor(
     let queue = Arc::new(ArrayQueue::new(queue_capacity));
     let dropped_samples = Arc::new(AtomicU64::new(0));
     let buffer_discontinuities = Arc::new(AtomicU64::new(0));
+    let worker_stop = Arc::new(AtomicBool::new(false));
     let (stream_error_tx, stream_error_rx) = mpsc::sync_channel(1);
     let (stream_warning_tx, stream_warning_rx) = mpsc::sync_channel(4);
     let stream = match build_stream(
@@ -226,7 +227,7 @@ fn capture_supervisor(
     };
 
     let (processing_error_tx, processing_error_rx) = mpsc::sync_channel(1);
-    let worker_stop = Arc::clone(&stop);
+    let worker_stop_signal = Arc::clone(&worker_stop);
     let worker_app = app.clone();
     let worker_asr = asr.clone();
     let worker_queue = Arc::clone(&queue);
@@ -241,7 +242,7 @@ fn capture_supervisor(
                 worker_queue,
                 worker_dropped_samples,
                 worker_buffer_discontinuities,
-                worker_stop,
+                worker_stop_signal,
                 worker_asr,
                 settings_for_worker,
                 input_rate,
@@ -259,6 +260,8 @@ fn capture_supervisor(
 
     if let Err(error) = stream.play() {
         stop.store(true, Ordering::Release);
+        drop(stream);
+        worker_stop.store(true, Ordering::Release);
         let _ = processing_worker.join();
         let message = format!("Could not start microphone stream: {error}");
         let status_value = AudioStatus {
@@ -292,7 +295,7 @@ fn capture_supervisor(
     let host = cpal::default_host();
     let mut terminal_error = None;
     let mut last_device_check = Instant::now();
-    while !stop.load(Ordering::Acquire) || !queue.is_empty() {
+    while !stop.load(Ordering::Acquire) {
         if let Ok(error) = stream_error_rx.try_recv() {
             terminal_error = Some(format!("Microphone stream failed: {error}"));
             break;
@@ -323,8 +326,14 @@ fn capture_supervisor(
 
     stop.store(true, Ordering::Release);
     drop(stream);
+    worker_stop.store(true, Ordering::Release);
     if processing_worker.join().is_err() && terminal_error.is_none() {
         terminal_error = Some("Audio processing thread stopped unexpectedly.".to_string());
+    }
+    if terminal_error.is_none() {
+        if let Ok(error) = processing_error_rx.try_recv() {
+            terminal_error = Some(error);
+        }
     }
     active.store(false, Ordering::Release);
 
@@ -691,7 +700,7 @@ fn process_audio(
     queue: Arc<ArrayQueue<f32>>,
     dropped_samples: Arc<AtomicU64>,
     buffer_discontinuities: Arc<AtomicU64>,
-    stop: Arc<AtomicBool>,
+    worker_stop: Arc<AtomicBool>,
     asr: AsrService,
     settings: AudioSettings,
     input_rate: u32,
@@ -706,7 +715,7 @@ fn process_audio(
         }
     };
 
-    while !stop.load(Ordering::Acquire) {
+    while !worker_stop.load(Ordering::Acquire) || !queue.is_empty() {
         let mut processed = false;
         while let Some(sample) = queue.pop() {
             processed = true;
