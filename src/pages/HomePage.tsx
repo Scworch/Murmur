@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { Icon } from '../components/Icon'
 import { generateThoughtPrompt } from '../commands/llm'
 import { createProject, listProjects, saveThought, selectProject, type ProjectRecord } from '../database/client'
+import { scanProjectIndex } from '../commands/projectIndex'
 import { StatusChip, type StatusTone } from '../components/StatusChip'
 import { useInterfaceLanguage, useTranslate } from '../i18n'
 import type {
@@ -15,6 +16,7 @@ import type {
   LoadStatus,
   RuntimeStatus,
   TranscriptUpdate,
+  ProjectIndexResult,
 } from '../types'
 
 interface HomePageProps {
@@ -155,6 +157,8 @@ export function HomePage({
   const [promptResult, setPromptResult] = useState<Awaited<ReturnType<typeof generateThoughtPrompt>> | null>(null)
   const [processing, setProcessing] = useState(false)
   const [promptError, setPromptError] = useState<string | null>(null)
+  const [projectIndex, setProjectIndex] = useState<ProjectIndexResult | null>(null)
+  const [indexing, setIndexing] = useState(false)
 
   useEffect(() => {
     if (!isDesktopApp) return
@@ -316,7 +320,8 @@ export function HomePage({
                   onClick={() => {
                     const name = window.prompt(t('Project name'))?.trim()
                     if (!name) return
-                    void createProject(name).then((id) => {
+                    const rootPath = window.prompt(t('Project root directory'))?.trim() || null
+                    void createProject(name, rootPath).then((id) => {
                       setSelectedProjectId(id)
                       void listProjects().then(setProjects)
                     })
@@ -324,8 +329,34 @@ export function HomePage({
                 >
                   {t('New project')}
                 </button>
+                {selectedProjectId ? (
+                  <button
+                    type="button"
+                    disabled={indexing}
+                    onClick={() => {
+                      const project = projects.find((item) => item.id === selectedProjectId)
+                      if (!project?.root_path) {
+                        window.prompt(t('Project root directory'))
+                        return
+                      }
+                      setIndexing(true)
+                      void scanProjectIndex(project.root_path)
+                        .then(setProjectIndex)
+                        .catch((reason: unknown) => setPromptError(reason instanceof Error ? reason.message : String(reason)))
+                        .finally(() => setIndexing(false))
+                    }}
+                  >
+                    {indexing ? t('Indexing…') : t('Index project')}
+                  </button>
+                ) : null}
               </div>
             </header>
+            {projectIndex ? (
+              <div className="project-index-summary" data-debug-name="Page / Home / Project index summary">
+                <strong>{projectIndex.languages.join(', ') || t('No languages detected')}</strong>
+                <span>{projectIndex.scannedFiles} {t('files')} · {projectIndex.terms.slice(0, 12).join(', ')}</span>
+              </div>
+            ) : null}
             <div className="thought-workspace-grid">
               <label>
                 <span>{t('Original transcript')}</span>

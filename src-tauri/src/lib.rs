@@ -8,6 +8,7 @@ use tauri::Manager;
 mod asr;
 mod audio;
 mod llm;
+mod project_index;
 #[cfg(windows)]
 mod resources;
 
@@ -282,6 +283,40 @@ pub fn run() {
                 CREATE INDEX IF NOT EXISTS idx_thoughts_status ON thoughts(status);
               "#,
                         kind: tauri_plugin_sql::MigrationKind::Up,
+                    },
+                    tauri_plugin_sql::Migration {
+                        version: 4,
+                        description: "add project semantic index metadata and model directories",
+                        sql: r#"
+                CREATE TABLE IF NOT EXISTS project_terms (
+                  id INTEGER PRIMARY KEY AUTOINCREMENT,
+                  project_id INTEGER NOT NULL,
+                  term TEXT NOT NULL,
+                  kind TEXT NOT NULL DEFAULT 'term',
+                  enabled INTEGER NOT NULL DEFAULT 1,
+                  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+                  updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+                  UNIQUE(project_id, term),
+                  FOREIGN KEY (project_id) REFERENCES projects(id) ON DELETE CASCADE
+                );
+                CREATE TABLE IF NOT EXISTS project_index_files (
+                  id INTEGER PRIMARY KEY AUTOINCREMENT,
+                  project_id INTEGER NOT NULL,
+                  relative_path TEXT NOT NULL,
+                  file_hash TEXT,
+                  language TEXT,
+                  updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+                  UNIQUE(project_id, relative_path),
+                  FOREIGN KEY (project_id) REFERENCES projects(id) ON DELETE CASCADE
+                );
+                CREATE TABLE IF NOT EXISTS llm_model_directories (
+                  id INTEGER PRIMARY KEY AUTOINCREMENT,
+                  path TEXT NOT NULL UNIQUE,
+                  enabled INTEGER NOT NULL DEFAULT 1,
+                  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+                );
+              "#,
+                        kind: tauri_plugin_sql::MigrationKind::Up,
                     }],
                 )
                 .build(),
@@ -343,6 +378,8 @@ pub fn run() {
             llm::get_llm_status,
             llm::list_llm_models,
             llm::generate_thought_prompt,
+            project_index::scan_project_index,
+            project_index::scan_gguf_models,
             asr::get_asr_status,
             asr::get_asr_capabilities,
             asr::select_asr_provider,

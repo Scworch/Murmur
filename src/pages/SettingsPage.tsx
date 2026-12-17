@@ -1,5 +1,6 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { getLlmStatus, listLlmModels } from '../commands/llm'
+import { scanGgufModels } from '../commands/projectIndex'
 import type {
   AppSettings,
   AsrCapabilities,
@@ -12,6 +13,7 @@ import type {
   LoadStatus,
   LlmModelInfo,
   LlmStatus,
+  LocalGgufModel,
   RuntimeStatus,
 } from '../types'
 import { StatusChip, type StatusTone } from '../components/StatusChip'
@@ -170,6 +172,13 @@ export function SettingsPage({
   const [llmModels, setLlmModels] = useState<LlmModelInfo[]>([])
   const [llmStatus, setLlmStatus] = useState<LlmStatus | null>(null)
   const [llmStatusState, setLlmStatusState] = useState<LoadStatus>(isDesktopApp ? 'loading' : 'unavailable')
+  const [ggufModels, setGgufModels] = useState<LocalGgufModel[]>([])
+  const [modelDirectories, setModelDirectories] = useState<string[]>([])
+  const recommendedModels = [
+    { name: 'Qwen3 Coder 7B 4-bit', vram: '6–8 GB', context: '16K', disk: '~5 GB', className: 'Weak–medium PC' },
+    { name: 'Qwen3 Coder 14B 4-bit', vram: '10–12 GB', context: '16–32K', disk: '~9 GB', className: 'Medium–strong PC' },
+    { name: 'Qwen3 Coder 30B-A3B 4-bit', vram: '12–16 GB', context: '32K', disk: '~18 GB', className: 'Strong workstation' },
+  ]
 
   useEffect(() => {
     if (!isDesktopApp) return
@@ -187,6 +196,15 @@ export function SettingsPage({
     })
     return () => { active = false }
   }, [isDesktopApp, settings.llmProvider, settings.llmBaseUrl])
+
+  useEffect(() => {
+    if (!isDesktopApp) return
+    let active = true
+    void scanGgufModels(modelDirectories).then((models) => {
+      if (active) setGgufModels(models)
+    }).catch(() => undefined)
+    return () => { active = false }
+  }, [isDesktopApp, modelDirectories])
 
   return (
     <div className="page settings-page" data-debug-name="Page / Settings / Workspace">
@@ -560,6 +578,55 @@ export function SettingsPage({
                   llmMaxContextTokens: Math.min(32768, Math.max(512, Number(event.currentTarget.value))),
                 })}
               />
+            </AudioSettingRow>
+            <AudioSettingRow label="GGUF model directories" detail={`${ggufModels.length} ${t('local GGUF models found')}`}>
+              <div className="asr-model-actions">
+                <button
+                  type="button"
+                  className="refresh-devices-button"
+                  onClick={() => {
+                    const directory = window.prompt(t('Add model directory'))?.trim()
+                    if (directory && !modelDirectories.includes(directory)) {
+                      setModelDirectories((current) => [...current, directory])
+                    }
+                  }}
+                >
+                  {t('Add directory')}
+                </button>
+                <button
+                  type="button"
+                  className="refresh-devices-button"
+                  onClick={() => { void scanGgufModels(modelDirectories).then(setGgufModels) }}
+                >
+                  {t('Rescan')}
+                </button>
+              </div>
+            </AudioSettingRow>
+            {ggufModels.length > 0 ? (
+              <AudioSettingRow label="Detected GGUF models" detail="Deduplicated local llama.cpp-compatible files.">
+                <select
+                  aria-label={t('Detected GGUF models')}
+                  value={settings.llmModel}
+                  onChange={(event) => onSettingsChange({ llmModel: event.currentTarget.value })}
+                >
+                  <option value="">{t('Select model')}</option>
+                  {ggufModels.map((model) => (
+                    <option value={model.path} key={model.id}>
+                      {model.name}{model.quantization ? ` · ${model.quantization}` : ''} · {(model.sizeBytes / 1_073_741_824).toFixed(2)} GiB
+                    </option>
+                  ))}
+                </select>
+              </AudioSettingRow>
+            ) : null}
+            <AudioSettingRow label="Recommended coding models" detail="Conservative VRAM guidance; final fit depends on quantization and KV cache.">
+              <div className="llm-model-catalog">
+                {recommendedModels.map((model) => (
+                  <div key={model.name}>
+                    <strong>{model.name}</strong>
+                    <span>{model.className} · VRAM {model.vram} · {model.context} · disk {model.disk}</span>
+                  </div>
+                ))}
+              </div>
             </AudioSettingRow>
           </div>
         </section>

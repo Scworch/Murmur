@@ -208,3 +208,24 @@ export interface ThoughtPromptResult {
   generatedPrompt: string
   clarificationQuestions: ClarificationQuestion[]
 }
+
+export interface ProjectIndexResult {
+  projectRoot: string
+  status: string
+  scannedFiles: number
+  excludedEntries: number
+  languages: string[]
+  terms: string[]
+  projectSummary: string
+  architectureSummary: string
+  indexUpdatedAt: string
+}
+
+export interface LocalGgufModel {
+  id: string
+  path: string
+  name: string
+  sizeBytes: number
+  quantization: string | null
+  provider: 'llama.cpp'
+}
