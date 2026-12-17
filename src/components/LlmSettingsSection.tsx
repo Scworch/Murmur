@@ -72,6 +72,7 @@ export function LlmSettingsSection({
   const [installingRuntime, setInstallingRuntime] = useState<LlmProviderKind | null>(null)
   const [modelManagerStatus, setModelManagerStatus] = useState<ModelManagerStatus | null>(null)
   const [newSearchDirectory, setNewSearchDirectory] = useState('')
+  const [showCatalog, setShowCatalog] = useState(false)
 
   const searchDirectories = useMemo(
     () => [...new Set([settings.modelDirectory, ...settings.modelSearchDirectories].filter(Boolean))],
@@ -200,6 +201,15 @@ export function LlmSettingsSection({
       active = false
     }
   }, [isDesktopApp, settings.modelDirectory])
+
+  useEffect(() => {
+    if (!showCatalog) return
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setShowCatalog(false)
+    }
+    window.addEventListener('keydown', closeOnEscape)
+    return () => window.removeEventListener('keydown', closeOnEscape)
+  }, [showCatalog])
 
   useEffect(() => {
     if (!isDesktopApp) return
@@ -439,11 +449,13 @@ export function LlmSettingsSection({
                           ? 'Verifying download'
                           : progress.status === 'launching'
                             ? 'Launching official installer'
-                            : progress.status === 'installed'
-                              ? 'Runtime installed'
-                              : 'Downloading runtime',
+                            : progress.status === 'error'
+                              ? 'Installation failed'
+                              : progress.status === 'installed'
+                                ? 'Runtime installed'
+                                : 'Downloading runtime',
                       )}{progressPercent === null ? '' : ` · ${progressPercent}%`}</span>
-                      {progress.status !== 'launching' && progress.status !== 'installed' ? (
+                      {progress.status !== 'launching' && progress.status !== 'installed' && progress.status !== 'error' ? (
                         <progress
                           max={progress.total ?? 100}
                           value={progress.completed}
@@ -530,69 +542,119 @@ export function LlmSettingsSection({
             </div>
           </div>
 
-          <header className="settings-section-heading settings-subsection-heading">
-            <h2>{t('Recommended models')}</h2>
-            <p>{t('Memory estimates include weights, KV cache at the suggested context, and inference-engine overhead.')}</p>
-          </header>
-          <div className="llm-catalog-grid">
-            {MODEL_CATALOG.map((model) => {
-              const isOllamaInstalled = models.some((item) => item.source === 'ollama' && item.id === model.ollamaModel)
-              const isGgufInstalled = models.some((item) =>
-                item.source === 'gguf' && item.name.toLowerCase().includes(model.ggufFilenameToken),
-              )
-              const isBusy = busyModel === model.id || busyModel === model.ollamaModel
-              return (
-                <article className="llm-catalog-card" key={model.id}>
-                  <div className="llm-catalog-topline">
-                    <span className="llm-catalog-tier">{t(model.vramTier)}</span>
-                    <span className="llm-catalog-memory">~{model.estimatedMemoryGiB.toFixed(1)} GiB</span>
+          <section className="model-catalog-launcher">
+            <div>
+              <h2>{t('Recommended models')}</h2>
+              <p>{t('Memory estimates include weights, KV cache at the suggested context, and inference-engine overhead.')}</p>
+            </div>
+            <button type="button" className="retry-button" onClick={() => setShowCatalog(true)}>
+              {t('Open model downloads')}
+            </button>
+          </section>
+          {showCatalog ? (
+            <div
+              className="model-catalog-backdrop"
+              onMouseDown={(event) => {
+                if (event.currentTarget === event.target) setShowCatalog(false)
+              }}
+            >
+              <section
+                className="model-catalog-dialog"
+                role="dialog"
+                aria-modal="true"
+                aria-labelledby="model-catalog-title"
+              >
+                <header>
+                  <div>
+                    <h2 id="model-catalog-title">{t('Recommended models')}</h2>
+                    <p>{t('Memory estimates include weights, KV cache at the suggested context, and inference-engine overhead.')}</p>
                   </div>
-                  <h3>{t(model.name)}</h3>
-                  <p>{t(model.purpose)}</p>
-                  <dl>
-                    <div><dt>{t('Parameters')}</dt><dd>{model.parameters}</dd></div>
-                    <div><dt>{t('Quantization')}</dt><dd>{model.quantization}</dd></div>
-                    <div><dt>{t('Weights')}</dt><dd>{bytesLabel(model.weightBytes)}</dd></div>
-                    <div><dt>{t('Suggested context')}</dt><dd>{model.recommendedContext.toLocaleString()}</dd></div>
-                    <div><dt>{t('KV cache')}</dt><dd>~{model.kvCacheGiB.toFixed(1)} GiB</dd></div>
-                    <div><dt>{t('Runtime overhead')}</dt><dd>~{model.runtimeGiB.toFixed(1)} GiB</dd></div>
-                  </dl>
-                  <div className="llm-catalog-actions">
-                    {isOllamaInstalled ? (
-                      <span className="llm-installed-label">{t('Installed')}</span>
-                    ) : (
-                      <button
-                        type="button"
-                        className="refresh-devices-button"
-                        disabled={!discovery?.runtimeAvailable || settings.llmProvider !== 'ollama' || isBusy}
-                        onClick={() => { void pullOllamaModel(model.ollamaModel) }}
-                      >
-                        {t(isBusy ? 'Downloading…' : 'Pull with Ollama')}
-                      </button>
-                    )}
+                  <button
+                    type="button"
+                    className="refresh-devices-button"
+                    aria-label={t('Close')}
+                    onClick={() => setShowCatalog(false)}
+                  >
+                    {t('Close')}
+                  </button>
+                </header>
+                <div className="llm-catalog-grid">
+                  {MODEL_CATALOG.map((model) => {
+                    const isOllamaInstalled = models.some((item) => item.source === 'ollama' && item.id === model.ollamaModel)
+                    const isGgufInstalled = models.some((item) =>
+                      item.source === 'gguf' && item.name.toLowerCase().includes(model.ggufFilenameToken),
+                    )
+                    const isBusy = busyModel === model.id || busyModel === model.ollamaModel
+                    return (
+                      <article className="llm-catalog-card" key={model.id}>
+                        <div className="llm-catalog-topline">
+                          <span className="llm-catalog-tier">{t(model.vramTier)}</span>
+                          <span className={`model-install-state${isOllamaInstalled || isGgufInstalled ? ' is-installed' : ''}`}>
+                            {t(isOllamaInstalled || isGgufInstalled ? 'Installed' : 'Not installed')}
+                          </span>
+                          <span className="llm-catalog-memory">~{model.estimatedMemoryGiB.toFixed(1)} GiB</span>
+                        </div>
+                        <h3>{t(model.name)}</h3>
+                        <p>{t(model.purpose)}</p>
+                        <dl>
+                          <div><dt>{t('Parameters')}</dt><dd>{model.parameters}</dd></div>
+                          <div><dt>{t('Quantization')}</dt><dd>{model.quantization}</dd></div>
+                          <div><dt>{t('Weights')}</dt><dd>{bytesLabel(model.weightBytes)}</dd></div>
+                          <div><dt>{t('Suggested context')}</dt><dd>{model.recommendedContext.toLocaleString()}</dd></div>
+                          <div><dt>{t('KV cache')}</dt><dd>~{model.kvCacheGiB.toFixed(1)} GiB</dd></div>
+                          <div><dt>{t('Runtime overhead')}</dt><dd>~{model.runtimeGiB.toFixed(1)} GiB</dd></div>
+                        </dl>
+                        <div className="llm-catalog-actions">
+                          {isOllamaInstalled ? (
+                            <span className="llm-installed-label">{t('Installed')}</span>
+                          ) : (
+                            <button
+                              type="button"
+                              className="refresh-devices-button"
+                              disabled={!runtimeStatuses.ollama?.running || isBusy}
+                              onClick={() => { void pullOllamaModel(model.ollamaModel) }}
+                            >
+                              {t(isBusy ? 'Downloading…' : 'Pull with Ollama')}
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            className="refresh-devices-button"
+                            disabled={isBusy || !settings.modelDirectory || isGgufInstalled}
+                            onClick={() => { void downloadGguf(model.id) }}
+                          >
+                            {t(isGgufInstalled ? 'GGUF downloaded' : isBusy ? 'Downloading…' : 'Download from Hugging Face')}
+                          </button>
+                        </div>
+                        {isBusy && progressModel ? (
+                          <div className="llm-progress">
+                            <span>{t(progressModel.status ?? 'Downloading…')}{progressPercent === null ? '' : ` · ${progressPercent}%`}</span>
+                            <progress
+                              max={progressTotal ?? 100}
+                              value={progressCompleted ?? 0}
+                              aria-label={t('Model download progress')}
+                            />
+                          </div>
+                        ) : null}
+                      </article>
+                    )
+                  })}
+                </div>
+                {!settings.modelDirectory ? (
+                  <div className="model-catalog-hint-row">
+                    <p className="model-catalog-hint">{t('Choose a GGUF library directory before downloading.')}</p>
                     <button
                       type="button"
                       className="refresh-devices-button"
-                      disabled={isBusy || !settings.modelDirectory || isGgufInstalled}
-                      onClick={() => { void downloadGguf(model.id) }}
+                      onClick={() => { void chooseDirectory('library') }}
                     >
-                      {t(isGgufInstalled ? 'GGUF downloaded' : isBusy ? 'Downloading…' : 'Download GGUF')}
+                      {t('Choose folder')}
                     </button>
                   </div>
-                  {isBusy && progressModel ? (
-                    <div className="llm-progress">
-                      <span>{t(progressModel.status ?? 'Downloading…')}{progressPercent === null ? '' : ` · ${progressPercent}%`}</span>
-                      <progress
-                        max={progressTotal ?? 100}
-                        value={progressCompleted ?? 0}
-                        aria-label={t('Model download progress')}
-                      />
-                    </div>
-                  ) : null}
-                </article>
-              )
-            })}
-          </div>
+                ) : null}
+              </section>
+            </div>
+          ) : null}
 
           <header className="settings-section-heading settings-subsection-heading">
             <h2>{t('Local model library')}</h2>

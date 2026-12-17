@@ -3,6 +3,7 @@ import { open } from '@tauri-apps/plugin-dialog'
 import type {
   LlmDiscovery,
   LlmDownloadProgress,
+  LlmModelRuntimeStatus,
   LlmProviderKind,
   ModelStorageStatus,
   RuntimeInstallStatus,
@@ -30,6 +31,15 @@ export async function getLlmModelDetails(
 ): Promise<unknown> {
   assertDesktopApp()
   return invoke('get_llm_model_details', { provider, endpoint, model })
+}
+
+export async function getLlmModelRuntimeStatus(
+  provider: LlmProviderKind,
+  endpoint: string,
+  model: string,
+): Promise<LlmModelRuntimeStatus> {
+  assertDesktopApp()
+  return invoke<LlmModelRuntimeStatus>('get_llm_model_runtime_status', { provider, endpoint, model })
 }
 
 export async function loadLlmModel(

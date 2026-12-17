@@ -451,6 +451,7 @@ pub fn run() {
             thought::process_thought,
             thought::cancel_thought_generation,
             llm::discover_llm_models,
+            llm::get_llm_model_runtime_status,
             llm::get_llm_model_details,
             llm::load_llm_model,
             llm::unload_llm_model,

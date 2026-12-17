@@ -1,11 +1,21 @@
-import type { LoadStatus, Page } from '../types'
+import type {
+  AsrStatus,
+  LlmModelRuntimeStatus,
+  LlmProviderKind,
+  ModelManagerStatus,
+  Page,
+} from '../types'
 import { Icon } from './Icon'
 import { useTranslate } from '../i18n'
 
 interface SidebarProps {
   page: Page
   onNavigate: (page: Page) => void
-  runtimeStatusState: LoadStatus
+  asrStatus: AsrStatus
+  llmProvider: LlmProviderKind
+  llmModel: string
+  llmModelStatus: LlmModelRuntimeStatus | null
+  modelManagerStatus: ModelManagerStatus | null
 }
 
 const items: Array<{ id: Page; label: string; icon: 'home' | 'sessions' | 'thoughts' | 'projects' | 'settings' }> = [
@@ -16,16 +26,39 @@ const items: Array<{ id: Page; label: string; icon: 'home' | 'sessions' | 'thoug
   { id: 'settings', label: 'Settings', icon: 'settings' },
 ]
 
-const runtimeLabels: Record<LoadStatus, string> = {
-  loading: 'Checking desktop runtime',
-  ready: 'Desktop runtime connected',
-  error: 'Runtime status unavailable',
-  unavailable: 'Desktop app required',
-}
-
-export function Sidebar({ page, onNavigate, runtimeStatusState }: SidebarProps) {
+export function Sidebar({
+  page,
+  onNavigate,
+  asrStatus,
+  llmProvider,
+  llmModel,
+  llmModelStatus,
+  modelManagerStatus,
+}: SidebarProps) {
   const t = useTranslate()
-  const runtimeLabel = t(runtimeLabels[runtimeStatusState])
+  const asrWorking = modelManagerStatus?.activeModel === 'asr'
+  const llmWorking = modelManagerStatus?.activeModel === 'llm'
+  const asrTone = asrStatus.state === 'downloading' ? 'tone-loading' : asrStatus.modelLoaded ? 'tone-ready' : 'tone-muted'
+  const llmTone = llmWorking || llmModelStatus?.loaded ? 'tone-ready' : 'tone-muted'
+  const asrLabel = asrStatus.state === 'downloading'
+    ? 'Downloading…'
+    : asrStatus.state === 'loading'
+      ? 'Loading…'
+      : asrStatus.state === 'transcribing'
+        ? 'Working'
+    : asrStatus.modelLoaded
+      ? asrWorking ? 'Working' : 'Loaded · idle'
+      : asrStatus.modelDownloaded ? 'Downloaded · not loaded' : 'Not installed'
+  const llmLabel = !llmModel
+    ? 'No model selected'
+    : llmWorking
+      ? 'Working'
+      : llmModelStatus?.loaded
+        ? 'Loaded · idle'
+        : llmModelStatus?.available
+          ? 'Available · idle'
+          : 'Status unavailable'
+  const llmName = llmProvider === 'ollama' ? 'Ollama' : 'llama.cpp'
 
   return (
     <aside className="sidebar" data-debug-name="Layout / Navigation / Primary sidebar">
@@ -54,17 +87,25 @@ export function Sidebar({ page, onNavigate, runtimeStatusState }: SidebarProps) 
         ))}
       </nav>
       <div
-        className="runtime-indicator"
+        className="network-status"
         role="status"
-        aria-label={runtimeLabel}
-        title={runtimeLabel}
-        data-debug-name="Navigation / Runtime status"
+        aria-label={t('Selected model status')}
+        data-debug-name="Navigation / Selected model status"
       >
-        <span className={`runtime-indicator-dot tone-${runtimeStatusState}`} aria-hidden="true" />
-        <span className="runtime-indicator-copy">
-          <span>{t('Desktop runtime')}</span>
-          <strong>{runtimeLabel}</strong>
-        </span>
+        <div className="network-status-row">
+          <span className={`runtime-indicator-dot ${asrTone}`} aria-hidden="true" />
+          <span className="network-status-copy">
+            <span>{t('Speech model')} · {t(asrStatus.provider === 'qwen3' ? 'Qwen3-ASR' : 'Whisper')}</span>
+            <strong>{t(asrLabel)}</strong>
+          </span>
+        </div>
+        <div className="network-status-row">
+          <span className={`runtime-indicator-dot ${llmTone}`} aria-hidden="true" />
+          <span className="network-status-copy">
+            <span>{t('Language model')} · {llmName}</span>
+            <strong title={llmModel}>{llmModel ? `${llmModel} · ${t(llmLabel)}` : t(llmLabel)}</strong>
+          </span>
+        </div>
       </div>
     </aside>
   )

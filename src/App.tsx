@@ -1,12 +1,9 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react'
 import { isTauri } from '@tauri-apps/api/core'
+import { listen } from '@tauri-apps/api/event'
 import './App.css'
 import { Sidebar } from './components/Sidebar'
 import { HomePage } from './pages/HomePage'
-import { SessionsPage } from './pages/SessionsPage'
-import { ThoughtsPage } from './pages/ThoughtsPage'
-import { SettingsPage } from './pages/SettingsPage'
-import { ProjectsPage } from './pages/ProjectsPage'
 import { ResourceStatusBar } from './components/ResourceStatusBar'
 import { InterfaceLanguageProvider } from './components/InterfaceLanguageProvider'
 import {
@@ -14,16 +11,33 @@ import {
   finishRecordingSession,
   initializeDatabase,
 } from './database/client'
-import { configureWindowBehavior, getBuildInfo, getRuntimeStatus } from './commands/runtime'
+import { configureWindowBehavior, getBuildInfo } from './commands/runtime'
+import {
+  getLlmModelRuntimeStatus,
+  getModelManagerStatus,
+  setModelManagerActive,
+  type LlmProgressPayload,
+} from './commands/llm'
 import { configureRecordingHotkey } from './commands/audio'
-import { setModelManagerActive } from './commands/llm'
 import { getCurrentWindow } from '@tauri-apps/api/window'
 import { DEFAULT_SETTINGS, settingsStore } from './configuration/settings'
 import { useAudioEngine } from './hooks/useAudioEngine'
 import { useAsr } from './hooks/useAsr'
 import { useResourceMetrics } from './hooks/useResourceMetrics'
 import { useElementPicker } from './hooks/useElementPicker'
-import type { BuildInfo, LoadStatus, Page, RuntimeStatus } from './types'
+import type {
+  BuildInfo,
+  LoadStatus,
+  LlmModelRuntimeStatus,
+  ModelManagerStatus,
+  Page,
+  RuntimeInstallProgress,
+} from './types'
+
+const SessionsPage = lazy(() => import('./pages/SessionsPage').then((module) => ({ default: module.SessionsPage })))
+const ThoughtsPage = lazy(() => import('./pages/ThoughtsPage').then((module) => ({ default: module.ThoughtsPage })))
+const SettingsPage = lazy(() => import('./pages/SettingsPage').then((module) => ({ default: module.SettingsPage })))
+const ProjectsPage = lazy(() => import('./pages/ProjectsPage').then((module) => ({ default: module.ProjectsPage })))
 
 function App() {
   const [page, setPage] = useState<Page>('home')
@@ -35,9 +49,11 @@ function App() {
   const [databaseError, setDatabaseError] = useState<string | null>(null)
   const [preferencesStatus, setPreferencesStatus] = useState<LoadStatus>(isDesktopApp ? 'loading' : 'unavailable')
   const [preferencesError, setPreferencesError] = useState<string | null>(null)
-  const [runtimeStatusState, setRuntimeStatusState] = useState<LoadStatus>(isDesktopApp ? 'loading' : 'unavailable')
-  const [runtimeStatus, setRuntimeStatus] = useState<RuntimeStatus | null>(null)
   const [runtimeError, setRuntimeError] = useState<string | null>(null)
+  const [modelManagerStatus, setModelManagerStatus] = useState<ModelManagerStatus | null>(null)
+  const [llmModelStatus, setLlmModelStatus] = useState<LlmModelRuntimeStatus | null>(null)
+  const [llmDownloadProgress, setLlmDownloadProgress] = useState<LlmProgressPayload | null>(null)
+  const [runtimeInstallProgress, setRuntimeInstallProgress] = useState<RuntimeInstallProgress | null>(null)
   const [buildInfoStatus, setBuildInfoStatus] = useState<LoadStatus>(isDesktopApp ? 'loading' : 'unavailable')
   const [buildInfo, setBuildInfo] = useState<BuildInfo | null>(null)
   const [buildInfoError, setBuildInfoError] = useState<string | null>(null)
@@ -160,18 +176,6 @@ function App() {
         setPreferencesError(reason instanceof Error ? reason.message : 'Unexpected preferences storage error.')
       })
 
-    void getRuntimeStatus()
-      .then((status) => {
-        if (!active) return
-        setRuntimeStatus(status)
-        setRuntimeStatusState('ready')
-      })
-      .catch((reason: unknown) => {
-        if (!active) return
-        setRuntimeStatusState('error')
-        setRuntimeError(reason instanceof Error ? reason.message : 'Unexpected runtime status error.')
-      })
-
     return () => {
       active = false
     }
@@ -201,7 +205,9 @@ function App() {
 
   useEffect(() => {
     if (!isDesktopApp || !settingsLoaded) return
-    void configureRecordingHotkey(appSettings).catch(() => undefined)
+    void configureRecordingHotkey(appSettings).catch((reason: unknown) => {
+      setRuntimeError(reason instanceof Error ? reason.message : String(reason))
+    })
   }, [appSettings, isDesktopApp, settingsLoaded])
 
   useEffect(() => {
@@ -244,6 +250,104 @@ function App() {
     }
   }, [appSettings.minimizeToTray, isDesktopApp, settingsLoaded])
 
+  useEffect(() => {
+    if (!isDesktopApp) return
+    let active = true
+    const refresh = () => {
+      void getModelManagerStatus()
+        .then((status) => {
+          if (active) setModelManagerStatus(status)
+        })
+        .catch((reason: unknown) => {
+          if (active) setRuntimeError(reason instanceof Error ? reason.message : String(reason))
+        })
+    }
+    refresh()
+    const timer = window.setInterval(refresh, 4000)
+    return () => {
+      active = false
+      window.clearInterval(timer)
+    }
+  }, [isDesktopApp])
+
+  useEffect(() => {
+    if (!isDesktopApp || !settingsLoaded || !appSettings.llmModel) return
+    let active = true
+    const refresh = () => {
+      void getLlmModelRuntimeStatus(
+        appSettings.llmProvider,
+        appSettings.llmEndpoint,
+        appSettings.llmModel,
+      )
+        .then((status) => {
+          if (active) setLlmModelStatus(status)
+        })
+        .catch(() => {
+          if (active) setLlmModelStatus(null)
+        })
+    }
+    refresh()
+    const timer = window.setInterval(refresh, 6000)
+    return () => {
+      active = false
+      window.clearInterval(timer)
+    }
+  }, [
+    appSettings.llmEndpoint,
+    appSettings.llmModel,
+    appSettings.llmProvider,
+    isDesktopApp,
+    settingsLoaded,
+  ])
+
+  useEffect(() => {
+    if (!isDesktopApp) return
+    let active = true
+    let unlisten: Array<() => void> = []
+    void Promise.all([
+      listen<LlmProgressPayload>('llm-download-progress', (event) => {
+        if (!active) return
+        setLlmDownloadProgress(event.payload)
+        const status = event.payload.progress.status
+        if (status === 'completed' || status === 'error') {
+          window.setTimeout(() => {
+            setLlmDownloadProgress((current) => (
+              current?.model === event.payload.model
+                && ['completed', 'error'].includes(String(current.progress.status))
+                ? null
+                : current
+            ))
+          }, 1200)
+        }
+      }),
+      listen<RuntimeInstallProgress>('llm-runtime-install-progress', (event) => {
+        if (!active) return
+        setRuntimeInstallProgress(event.payload)
+        if (['installed', 'launching', 'error'].includes(event.payload.status)) {
+          window.setTimeout(() => {
+            setRuntimeInstallProgress((current) => (
+              current?.provider === event.payload.provider
+                && ['installed', 'launching', 'error'].includes(current.status)
+                ? null
+                : current
+            ))
+          }, 1500)
+        }
+      }),
+    ])
+      .then((stopListening) => {
+        if (active) unlisten = stopListening
+        else stopListening.forEach((stop) => stop())
+      })
+      .catch((reason: unknown) => {
+        if (active) setRuntimeError(reason instanceof Error ? reason.message : String(reason))
+      })
+    return () => {
+      active = false
+      unlisten.forEach((stop) => stop())
+    }
+  }, [isDesktopApp])
+
   const startRecording = useCallback(async () => {
     if (activeSessionId !== null) return
     if (appSettings.sequentialModelLoading
@@ -280,8 +384,8 @@ function App() {
       setActiveSessionId(null)
       recordingStartedAt.current = null
     }
+    await setModelManagerActive('none')
     if (appSettings.sequentialModelLoading) {
-      await setModelManagerActive('none')
       window.setTimeout(() => {
         if (asr.status.modelLoaded) {
           void asr.unload().catch(() => undefined)
@@ -300,7 +404,15 @@ function App() {
         onPointerLeave={elementPicker.active ? elementPicker.onPointerLeave : undefined}
         onClickCapture={elementPicker.active ? elementPicker.onClickCapture : undefined}
       >
-        <Sidebar page={page} onNavigate={setPage} runtimeStatusState={runtimeStatusState} />
+        <Sidebar
+          page={page}
+          onNavigate={setPage}
+          asrStatus={asr.status}
+          llmProvider={appSettings.llmProvider}
+          llmModel={appSettings.llmModel}
+          llmModelStatus={llmModelStatus}
+          modelManagerStatus={modelManagerStatus}
+        />
         {elementPicker.hovered ? (
           <div
             className="element-picker-highlight"
@@ -318,15 +430,17 @@ function App() {
         ) : null}
         <div className="workspace-shell" data-debug-name="Layout / Workspace and status bar">
           <section className="workspace" data-debug-name="Layout / Scrollable content">
+            <Suspense fallback={<div className="page-loading" role="status">…</div>}>
             {page === 'home' ? (
               <HomePage
                 databaseStatus={databaseStatus}
                 databaseError={databaseError}
-                runtimeStatusState={runtimeStatusState}
-                runtimeStatus={runtimeStatus}
                 runtimeError={runtimeError}
                 asrStatus={asr.status}
                 asrStatusState={asr.statusState}
+                modelManagerStatus={modelManagerStatus}
+                llmModel={appSettings.llmModel}
+                llmModelStatus={llmModelStatus}
                 transcripts={asr.transcripts}
                 asrError={asr.error}
                 isDesktopApp={isDesktopApp}
@@ -376,8 +490,6 @@ function App() {
               <SettingsPage
                 preferencesStatus={preferencesStatus}
                 preferencesError={preferencesError}
-                runtimeStatusState={runtimeStatusState}
-                runtimeStatus={runtimeStatus}
                 runtimeError={runtimeError}
                 buildInfoStatus={buildInfoStatus}
                 buildInfo={buildInfo}
@@ -405,6 +517,7 @@ function App() {
                 }}
               />
             ) : null}
+            </Suspense>
           </section>
           <ResourceStatusBar
             metrics={resourceMetrics}
@@ -412,6 +525,8 @@ function App() {
             elementPicker={elementPicker}
             asrStatus={asr.status}
             onCancelAsrDownload={asr.cancelDownload}
+            llmDownloadProgress={llmDownloadProgress}
+            runtimeInstallProgress={runtimeInstallProgress}
           />
         </div>
       </main>

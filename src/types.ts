@@ -120,6 +120,11 @@ export interface LlmDiscovery {
   scanErrors: string[]
 }
 
+export interface LlmModelRuntimeStatus {
+  available: boolean
+  loaded: boolean
+}
+
 export interface ModelStorageStatus {
   directory: string
   directoryExists: boolean
@@ -148,7 +153,7 @@ export interface RuntimeInstallStatus {
 
 export interface RuntimeInstallProgress {
   provider: LlmProviderKind
-  status: 'downloading' | 'verifying' | 'launching' | 'installed'
+  status: 'downloading' | 'verifying' | 'launching' | 'installed' | 'error'
   completed: number
   total: number | null
   error: string | null

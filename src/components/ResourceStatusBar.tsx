@@ -1,7 +1,13 @@
 import { useState } from 'react'
 import { Copy, Crosshair, X } from 'lucide-react'
 import type { ElementInspection } from '../hooks/useElementPicker'
-import type { AsrStatus, ProcessResourceMetrics, ResourceMetrics } from '../types'
+import type {
+  AsrStatus,
+  ProcessResourceMetrics,
+  ResourceMetrics,
+  RuntimeInstallProgress,
+} from '../types'
+import type { LlmProgressPayload } from '../commands/llm'
 import { useInterfaceLanguage, useTranslate } from '../i18n'
 
 interface ElementPickerControls {
@@ -187,12 +193,16 @@ export function ResourceStatusBar({
   elementPicker,
   asrStatus,
   onCancelAsrDownload,
+  llmDownloadProgress,
+  runtimeInstallProgress,
 }: {
   metrics: ResourceMetrics | null
   isDesktopApp: boolean
   elementPicker: ElementPickerControls
   asrStatus: AsrStatus
   onCancelAsrDownload: () => Promise<void>
+  llmDownloadProgress: LlmProgressPayload | null
+  runtimeInstallProgress: RuntimeInstallProgress | null
 }) {
   const t = useTranslate()
   const language = useInterfaceLanguage()
@@ -203,6 +213,27 @@ export function ResourceStatusBar({
   const downloadPercent = asrStatus.totalBytes
     ? Math.min(100, Math.round(asrStatus.downloadedBytes / asrStatus.totalBytes * 100))
     : 0
+  const llmProgress = llmDownloadProgress?.progress
+  const llmTotal = typeof llmProgress?.total === 'number' ? llmProgress.total : null
+  const llmCompleted = typeof llmProgress?.completed === 'number' ? llmProgress.completed : null
+  const llmPercent = llmTotal && llmCompleted !== null
+    ? Math.min(100, Math.round(llmCompleted / llmTotal * 100))
+    : null
+  const runtimePercent = runtimeInstallProgress?.total
+    ? Math.min(100, Math.round(runtimeInstallProgress.completed / runtimeInstallProgress.total * 100))
+    : null
+  const downloadLabel = asrStatus.state === 'downloading'
+    ? asrStatus.provider === 'qwen3' ? t('Qwen3-ASR') : t('Whisper')
+    : runtimeInstallProgress && runtimeInstallProgress.status !== 'installed' && runtimeInstallProgress.status !== 'error'
+      ? runtimeInstallProgress.provider === 'ollama' ? t('Installing Ollama') : t('Installing llama.cpp')
+      : llmDownloadProgress
+        ? `${llmDownloadProgress.model} · ${llmDownloadProgress.provider === 'ollama' ? 'Ollama' : 'GGUF'}`
+        : null
+  const currentPercent = asrStatus.state === 'downloading'
+    ? downloadPercent
+    : runtimeInstallProgress && runtimeInstallProgress.status !== 'installed' && runtimeInstallProgress.status !== 'error'
+      ? runtimePercent
+      : llmPercent
 
   return (
     <footer
@@ -223,19 +254,22 @@ export function ResourceStatusBar({
         <strong>RAM</strong>
         <span>{unavailable ? '—' : megabytes(metrics.ramBytes)}</span>
       </span>
-      {asrStatus.state === 'downloading' ? (
-        <div className="resource-status-download" data-debug-name="Status bar / ASR model download">
-          <strong>{asrStatus.provider === 'qwen3' ? t('Qwen3-ASR') : t('Whisper')}</strong>
-          <span>{downloadPercent}%</span>
-          <button
-            type="button"
-            aria-label={t('Cancel download')}
-            title={t('Cancel download')}
-            onClick={() => { void onCancelAsrDownload().catch(() => undefined) }}
-            data-debug-name="Status bar / ASR model download / Cancel"
-          >
-            <X size={12} aria-hidden="true" />
-          </button>
+      {downloadLabel ? (
+        <div className="resource-status-download" role="status" data-debug-name="Status bar / Download activity">
+          <span className="download-activity-dot" aria-hidden="true" />
+          <strong title={downloadLabel}>{downloadLabel}</strong>
+          <span>{currentPercent === null ? t('In progress') : `${currentPercent}%`}</span>
+          {asrStatus.state === 'downloading' ? (
+            <button
+              type="button"
+              aria-label={t('Cancel download')}
+              title={t('Cancel download')}
+              onClick={() => { void onCancelAsrDownload().catch(() => undefined) }}
+              data-debug-name="Status bar / ASR model download / Cancel"
+            >
+              <X size={12} aria-hidden="true" />
+            </button>
+          ) : null}
         </div>
       ) : null}
       <div

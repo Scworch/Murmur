@@ -232,28 +232,32 @@ struct FileEntry {
 }
 
 #[tauri::command]
-pub fn index_project(
+pub async fn index_project(
     project_id: i64,
     repository_path: String,
     excluded_directories: Vec<String>,
     project_description: String,
     full_reindex: bool,
 ) -> Result<ProjectIndexResult, String> {
-    let result = index_project_inner(
-        project_id,
-        repository_path.clone(),
-        excluded_directories,
-        project_description,
-        full_reindex,
-    );
-    if let Err(error) = &result {
-        if let Err(status_error) = set_index_status(&repository_path, project_id, "error") {
-            return Err(format!(
-                "{error} Could not record index failure state: {status_error}"
-            ));
+    tauri::async_runtime::spawn_blocking(move || {
+        let result = index_project_inner(
+            project_id,
+            repository_path.clone(),
+            excluded_directories,
+            project_description,
+            full_reindex,
+        );
+        if let Err(error) = &result {
+            if let Err(status_error) = set_index_status(&repository_path, project_id, "error") {
+                return Err(format!(
+                    "{error} Could not record index failure state: {status_error}"
+                ));
+            }
         }
-    }
-    result
+        result
+    })
+    .await
+    .map_err(|error| format!("The project indexing worker failed: {error}"))?
 }
 
 fn index_project_inner(
@@ -1101,7 +1105,7 @@ mod tests {
         assert!(!paths.contains("generated/excluded.rs"));
 
         let repository = root.to_string_lossy().into_owned();
-        let first = index_project(
+        let first = index_project_inner(
             1,
             repository.clone(),
             vec!["generated".to_string()],
@@ -1111,7 +1115,7 @@ mod tests {
         .unwrap();
         assert_eq!(first.file_count, 2);
         assert_eq!(first.changed_files, 2);
-        index_project(
+        index_project_inner(
             2,
             repository.clone(),
             vec!["generated".to_string()],
@@ -1130,7 +1134,7 @@ mod tests {
 
         fs::write(root.join("important.rs"), "pub fn changed_term() {}").unwrap();
         fs::remove_file(root.join("README.md")).unwrap();
-        let update = index_project(
+        let update = index_project_inner(
             1,
             repository,
             vec!["generated".to_string()],

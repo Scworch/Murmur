@@ -7,9 +7,7 @@ import type {
   AudioDevice,
   AudioStatus,
   BuildInfo,
-  CapabilityStatus,
   LoadStatus,
-  RuntimeStatus,
 } from '../types'
 import { StatusChip, type StatusTone } from '../components/StatusChip'
 import { LlmSettingsSection } from '../components/LlmSettingsSection'
@@ -23,8 +21,6 @@ import {
 interface SettingsPageProps {
   preferencesStatus: LoadStatus
   preferencesError: string | null
-  runtimeStatusState: LoadStatus
-  runtimeStatus: RuntimeStatus | null
   runtimeError: string | null
   buildInfoStatus: LoadStatus
   buildInfo: BuildInfo | null
@@ -48,18 +44,6 @@ interface SettingsPageProps {
   onCancelAsrModelDownload: () => Promise<void>
 }
 
-function statusDetail(
-  status: CapabilityStatus | undefined,
-  loadStatus: LoadStatus,
-  unavailableDetail: string,
-  translate: (message: string) => string,
-): string {
-  if (status) return translate(status.detail)
-  if (loadStatus === 'loading') return translate('Checking desktop runtime')
-  if (loadStatus === 'unavailable') return translate(unavailableDetail)
-  return translate('Status unavailable')
-}
-
 function loadTone(status: LoadStatus): StatusTone {
   switch (status) {
     case 'loading': return 'loading'
@@ -67,14 +51,6 @@ function loadTone(status: LoadStatus): StatusTone {
     case 'error': return 'error'
     case 'unavailable': return 'muted'
   }
-}
-
-function capabilityTone(status: CapabilityStatus | undefined, loadStatus: LoadStatus): StatusTone {
-  if (loadStatus === 'loading') return 'loading'
-  if (loadStatus === 'error') return 'error'
-  if (status?.state === 'ready') return 'ready'
-  if (status) return 'warning'
-  return 'muted'
 }
 
 function SettingRow({
@@ -133,8 +109,6 @@ function AudioSettingRow({
 export function SettingsPage({
   preferencesStatus,
   preferencesError,
-  runtimeStatusState,
-  runtimeStatus,
   runtimeError,
   buildInfoStatus,
   buildInfo,
@@ -424,6 +398,9 @@ export function SettingsPage({
                 detail={t(asrStatus.detail)}
               >
                 <div className="asr-model-actions">
+                  <span className={`model-install-state${asrStatus.modelDownloaded ? ' is-installed' : ''}`}>
+                    {t(asrStatus.modelDownloaded ? 'Installed' : 'Not installed')}
+                  </span>
                   <button
                     type="button"
                     className="refresh-devices-button"
@@ -635,14 +612,6 @@ export function SettingsPage({
             </AudioSettingRow>
           </div>
           {startupError ? <p className="inline-error" role="alert">{startupError}</p> : null}
-          <dl className="settings-list">
-            <SettingRow label="Interface" value="Dark" detail="The dark interface is the only supported theme." />
-            <SettingRow
-              label="Global shortcut"
-              value={statusDetail(runtimeStatus?.globalShortcut, runtimeStatusState, 'Desktop app required', t)}
-              tone={capabilityTone(runtimeStatus?.globalShortcut, runtimeStatusState)}
-            />
-          </dl>
           <header className="settings-section-heading settings-subsection-heading">
             <h2>{t('Running build')}</h2>
             <p>{t('Identity reported by the executable currently open.')}</p>

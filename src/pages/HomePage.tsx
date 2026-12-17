@@ -12,20 +12,21 @@ import type {
   AsrStatus,
   ProjectRecord,
   ThoughtRecord,
-  CapabilityStatus,
   LoadStatus,
-  RuntimeStatus,
+  LlmModelRuntimeStatus,
+  ModelManagerStatus,
   TranscriptUpdate,
 } from '../types'
 
 interface HomePageProps {
   databaseStatus: LoadStatus
   databaseError: string | null
-  runtimeStatusState: LoadStatus
-  runtimeStatus: RuntimeStatus | null
   runtimeError: string | null
   asrStatus: AsrStatus
   asrStatusState: LoadStatus
+  modelManagerStatus: ModelManagerStatus | null
+  llmModel: string
+  llmModelStatus: LlmModelRuntimeStatus | null
   transcripts: TranscriptUpdate[]
   asrError: string | null
   isDesktopApp: boolean
@@ -45,18 +46,6 @@ interface HomePageProps {
   onOpenThoughts: () => void
 }
 
-function capabilityDetail(
-  capability: CapabilityStatus | undefined,
-  loadStatus: LoadStatus,
-  unavailableDetail: string,
-  translate: (message: string) => string,
-): string {
-  if (capability) return translate(capability.detail)
-  if (loadStatus === 'loading') return translate('Checking desktop runtime')
-  if (loadStatus === 'unavailable') return translate(unavailableDetail)
-  return translate('Status unavailable')
-}
-
 function databaseLabel(status: LoadStatus, translate: (message: string) => string): string {
   switch (status) {
     case 'loading': return translate('Checking…')
@@ -73,14 +62,6 @@ function loadTone(status: LoadStatus): StatusTone {
     case 'error': return 'error'
     case 'unavailable': return 'muted'
   }
-}
-
-function capabilityTone(capability: CapabilityStatus | undefined, loadStatus: LoadStatus): StatusTone {
-  if (loadStatus === 'loading') return 'loading'
-  if (loadStatus === 'error') return 'error'
-  if (capability?.state === 'ready') return 'ready'
-  if (capability) return 'warning'
-  return 'muted'
 }
 
 function audioTone(status: AudioStatus, deviceStatus: LoadStatus): StatusTone {
@@ -121,11 +102,12 @@ function PipelineStep({ label, value, tone }: { label: string; value: string; to
 export function HomePage({
   databaseStatus,
   databaseError,
-  runtimeStatusState,
-  runtimeStatus,
   runtimeError,
   asrStatus,
   asrStatusState,
+  modelManagerStatus,
+  llmModel,
+  llmModelStatus,
   transcripts,
   asrError,
   isDesktopApp,
@@ -191,6 +173,24 @@ export function HomePage({
       : asrStatus.modelLoaded
         ? 'ready'
         : 'warning'
+  const asrModelLabel = asrStatus.state === 'downloading'
+    ? 'Downloading…'
+    : asrStatus.state === 'loading'
+      ? 'Loading…'
+      : asrStatus.state === 'transcribing'
+        ? 'Working'
+    : asrStatus.modelLoaded
+      ? modelManagerStatus?.activeModel === 'asr' ? 'Working' : 'Loaded · idle'
+      : asrStatus.modelDownloaded ? 'Downloaded · not loaded' : 'Not installed'
+  const llmModelLabel = !llmModel
+    ? 'No model selected'
+    : modelManagerStatus?.activeModel === 'llm'
+      ? 'Working'
+      : llmModelStatus?.loaded
+        ? 'Loaded · idle'
+        : llmModelStatus?.available
+          ? 'Available · idle'
+          : 'Status unavailable'
   const level = Math.min(1, Math.max(0, audioMeter?.peak ?? 0))
   const canStart = isDesktopApp && audioDeviceStatus !== 'loading' && audioDevices.length > 0
   const toggleCapture = () => {
@@ -455,30 +455,27 @@ export function HomePage({
 
           <section
             className="inspector-panel"
-            data-debug-name="Page / Home / Runtime status watch"
+            data-debug-name="Page / Home / Selected model status"
             aria-labelledby="runtime-title"
           >
             <header className="inspector-heading">
-              <h2 id="runtime-title">{t('Runtime watch')}</h2>
+              <h2 id="runtime-title">{t('Selected model status')}</h2>
               <span className="runtime-label">
-                {t(runtimeStatusState === 'ready' ? 'CONNECTED' : runtimeStatusState.toUpperCase())}
+                {t(modelManagerStatus?.activeModel === 'none' || !modelManagerStatus ? 'Idle' : 'Working')}
               </span>
             </header>
             <dl className="watch-list">
               <WatchRow
-                label="ai.runtime"
-                value={capabilityDetail(runtimeStatus?.aiRuntime, runtimeStatusState, 'AI runtime not implemented', t)}
-                tone={capabilityTone(runtimeStatus?.aiRuntime, runtimeStatusState)}
+                label={t('Speech model')}
+                value={`${asrStatus.provider === 'qwen3' ? 'Qwen3-ASR' : 'Whisper'} · ${t(asrModelLabel)}`}
+                tone={asrStatus.modelLoaded
+                  ? modelManagerStatus?.activeModel === 'asr' ? 'ready' : 'muted'
+                  : asrStatus.state === 'downloading' ? 'loading' : 'muted'}
               />
               <WatchRow
-                label="system.tray"
-                value={capabilityDetail(runtimeStatus?.tray, runtimeStatusState, 'Desktop app required', t)}
-                tone={capabilityTone(runtimeStatus?.tray, runtimeStatusState)}
-              />
-              <WatchRow
-                label="global.shortcut"
-                value={capabilityDetail(runtimeStatus?.globalShortcut, runtimeStatusState, 'Desktop app required', t)}
-                tone={capabilityTone(runtimeStatus?.globalShortcut, runtimeStatusState)}
+                label={t('Language model')}
+                value={`${llmModel || t('No model selected')} · ${t(llmModelLabel)}`}
+                tone={modelManagerStatus?.activeModel === 'llm' || llmModelStatus?.loaded ? 'ready' : 'muted'}
               />
             </dl>
             {databaseError ? <p className="inline-error" role="alert">{t('Database unavailable')}: {t(databaseError)}</p> : null}

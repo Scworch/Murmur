@@ -63,130 +63,237 @@ fn merge_llama_cpp_models(
 }
 
 #[tauri::command]
-pub fn discover_llm_models(
+pub async fn discover_llm_models(
     provider: LlmProviderKind,
     endpoint: String,
     directories: Vec<String>,
 ) -> Result<LlmDiscovery, String> {
-    let (mut local_models, scan_errors) = gguf::scan_directories(&directories);
-    let runtime = create_provider(provider, &endpoint)?;
-    let (runtime_available, runtime_detail, runtime_models) = match runtime.check_connection() {
-        Ok(detail) => match runtime.list_models() {
-            Ok(models) => (true, detail, models),
+    tauri::async_runtime::spawn_blocking(move || {
+        let (mut local_models, scan_errors) = gguf::scan_directories(&directories);
+        let runtime = create_provider(provider, &endpoint)?;
+        let (runtime_available, runtime_detail, runtime_models) = match runtime.check_connection() {
+            Ok(detail) => match runtime.list_models() {
+                Ok(models) => (true, detail, models),
+                Err(error) => (false, error, Vec::new()),
+            },
             Err(error) => (false, error, Vec::new()),
-        },
-        Err(error) => (false, error, Vec::new()),
-    };
+        };
 
-    let runtime_models = match provider {
-        LlmProviderKind::LlamaCpp => merge_llama_cpp_models(runtime_models, local_models),
-        LlmProviderKind::Ollama => {
-            for local in &mut local_models {
-                local.compatibility_detail =
-                    "GGUF files cannot be loaded by Ollama through its documented model API."
-                        .to_string();
+        let runtime_models = match provider {
+            LlmProviderKind::LlamaCpp => merge_llama_cpp_models(runtime_models, local_models),
+            LlmProviderKind::Ollama => {
+                for local in &mut local_models {
+                    local.compatibility_detail =
+                        "GGUF files cannot be loaded by Ollama through its documented model API."
+                            .to_string();
+                }
+                runtime_models.into_iter().chain(local_models).collect()
             }
-            runtime_models.into_iter().chain(local_models).collect()
-        }
-    };
-    Ok(LlmDiscovery {
-        runtime_available,
-        runtime_detail,
-        models: runtime_models,
-        scan_errors,
+        };
+        Ok(LlmDiscovery {
+            runtime_available,
+            runtime_detail,
+            models: runtime_models,
+            scan_errors,
+        })
     })
+    .await
+    .map_err(|error| format!("The model discovery worker failed: {error}"))?
+}
+
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LlmModelRuntimeStatus {
+    pub available: bool,
+    pub loaded: bool,
 }
 
 #[tauri::command]
-pub fn get_llm_model_details(
+pub async fn get_llm_model_runtime_status(
+    provider: LlmProviderKind,
+    endpoint: String,
+    model: String,
+) -> Result<LlmModelRuntimeStatus, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let models = create_provider(provider, &endpoint)?.list_models()?;
+        let found = models.iter().find(|item| item.id == model);
+        Ok(LlmModelRuntimeStatus {
+            available: found.is_some(),
+            loaded: found.is_some_and(|item| item.loaded),
+        })
+    })
+    .await
+    .map_err(|error| format!("The model status worker failed: {error}"))?
+}
+
+#[tauri::command]
+pub async fn get_llm_model_details(
     provider: LlmProviderKind,
     endpoint: String,
     model: String,
 ) -> Result<Value, String> {
-    create_provider(provider, &endpoint)?.model_details(&model)
+    tauri::async_runtime::spawn_blocking(move || {
+        create_provider(provider, &endpoint)?.model_details(&model)
+    })
+    .await
+    .map_err(|error| format!("The model details worker failed: {error}"))?
 }
 
 #[tauri::command]
-pub fn load_llm_model(
+pub async fn load_llm_model(
     provider: LlmProviderKind,
     endpoint: String,
     model: String,
 ) -> Result<(), String> {
-    create_provider(provider, &endpoint)?.load_model(&model)
+    tauri::async_runtime::spawn_blocking(move || {
+        create_provider(provider, &endpoint)?.load_model(&model)
+    })
+    .await
+    .map_err(|error| format!("The model loading worker failed: {error}"))?
 }
 
 #[tauri::command]
-pub fn unload_llm_model(
+pub async fn unload_llm_model(
     provider: LlmProviderKind,
     endpoint: String,
     model: String,
 ) -> Result<(), String> {
-    create_provider(provider, &endpoint)?.unload_model(&model)
+    tauri::async_runtime::spawn_blocking(move || {
+        create_provider(provider, &endpoint)?.unload_model(&model)
+    })
+    .await
+    .map_err(|error| format!("The model unloading worker failed: {error}"))?
 }
 
 #[tauri::command]
-pub fn pull_llm_model(
+pub async fn pull_llm_model(
     app: AppHandle,
     provider: LlmProviderKind,
     endpoint: String,
     model: String,
 ) -> Result<(), String> {
-    let runtime = create_provider(provider, &endpoint)?;
-    runtime.pull_model(&model, &mut |progress| {
+    tauri::async_runtime::spawn_blocking(move || {
+        let runtime = create_provider(provider, &endpoint)?;
+        let result = runtime.pull_model(&model, &mut |progress| {
+            if let Err(error) = app.emit(
+                "llm-download-progress",
+                json!({ "provider": provider, "model": model.clone(), "progress": progress }),
+            ) {
+                log::error!("Could not report LLM model download progress: {error}");
+            }
+        });
+        let final_status = if result.is_ok() { "completed" } else { "error" };
         if let Err(error) = app.emit(
             "llm-download-progress",
-            json!({ "provider": provider, "model": model.clone(), "progress": progress }),
+            json!({
+                "provider": provider,
+                "model": model,
+                "progress": { "status": final_status, "total": 1, "completed": 1 }
+            }),
         ) {
-            log::error!("Could not report LLM model download progress: {error}");
+            log::error!("Could not report final LLM download status: {error}");
         }
+        result
     })
+    .await
+    .map_err(|error| format!("The model download worker failed: {error}"))?
 }
 
 #[tauri::command]
-pub fn download_gguf_model(
+pub async fn download_gguf_model(
     app: AppHandle,
     model_id: String,
     directory: String,
 ) -> Result<String, String> {
-    download::download_catalog_model(&app, &model_id, Path::new(&directory))
-        .map(|path| path.to_string_lossy().into_owned())
+    tauri::async_runtime::spawn_blocking(move || {
+        let result = download::download_catalog_model(&app, &model_id, Path::new(&directory))
+            .map(|path| path.to_string_lossy().into_owned());
+        if let Err(error) = app.emit(
+            "llm-download-progress",
+            json!({
+                "provider": "llamaCpp",
+                "model": model_id,
+                "progress": {
+                    "status": if result.is_ok() { "completed" } else { "error" },
+                    "total": 1,
+                    "completed": 1
+                }
+            }),
+        ) {
+            log::error!("Could not report final GGUF download status: {error}");
+        }
+        result
+    })
+    .await
+    .map_err(|error| format!("The Hugging Face download worker failed: {error}"))?
 }
 
 #[tauri::command]
-pub fn delete_llm_model(
+pub async fn delete_llm_model(
     provider: LlmProviderKind,
     endpoint: String,
     model: String,
 ) -> Result<(), String> {
-    create_provider(provider, &endpoint)?.delete_model(&model)
+    tauri::async_runtime::spawn_blocking(move || {
+        create_provider(provider, &endpoint)?.delete_model(&model)
+    })
+    .await
+    .map_err(|error| format!("The model deletion worker failed: {error}"))?
 }
 
 #[tauri::command]
-pub fn generate_llm_text(
+pub async fn generate_llm_text(
     provider: LlmProviderKind,
     endpoint: String,
     model: String,
     prompt: String,
     options: LlmGenerationOptions,
 ) -> Result<String, String> {
-    create_provider(provider, &endpoint)?.generate(&model, &prompt, &options)
+    tauri::async_runtime::spawn_blocking(move || {
+        create_provider(provider, &endpoint)?.generate(&model, &prompt, &options)
+    })
+    .await
+    .map_err(|error| format!("The text generation worker failed: {error}"))?
 }
 
 #[tauri::command]
-pub fn get_llm_runtime_status(
+pub async fn get_llm_runtime_status(
     app: AppHandle,
     provider: LlmProviderKind,
     endpoint: String,
 ) -> Result<RuntimeInstallStatus, String> {
-    runtime_install::get_llm_runtime_status(app, provider, endpoint)
+    tauri::async_runtime::spawn_blocking(move || {
+        runtime_install::get_llm_runtime_status(app, provider, endpoint)
+    })
+    .await
+    .map_err(|error| format!("The runtime status worker failed: {error}"))?
 }
 
 #[tauri::command]
-pub fn install_llm_runtime(
+pub async fn install_llm_runtime(
     app: AppHandle,
     provider: LlmProviderKind,
 ) -> Result<RuntimeInstallStatus, String> {
-    runtime_install::install_llm_runtime(app, provider)
+    tauri::async_runtime::spawn_blocking(move || {
+        let result = runtime_install::install_llm_runtime(app.clone(), provider);
+        if let Err(message) = &result {
+            if let Err(error) = app.emit(
+                "llm-runtime-install-progress",
+                json!({
+                    "provider": provider,
+                    "status": "error",
+                    "completed": 0,
+                    "total": null,
+                    "error": message
+                }),
+            ) {
+                log::error!("Could not report runtime installation failure: {error}");
+            }
+        }
+        result
+    })
+    .await
+    .map_err(|error| format!("The runtime installation worker failed: {error}"))?
 }
 
 pub(crate) fn validate_local_endpoint(endpoint: &str) -> Result<String, String> {
