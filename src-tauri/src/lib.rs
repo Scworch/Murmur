@@ -69,6 +69,20 @@ impl CapabilityStatus {
     }
 }
 
+fn restore_main_window<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
+    if let Some(window) = app.get_webview_window("main") {
+        if let Err(error) = window.unminimize() {
+            log::error!("Could not restore the Murmur window: {error}");
+        }
+        if let Err(error) = window.show() {
+            log::error!("Could not show Murmur from the tray: {error}");
+        }
+        if let Err(error) = window.set_focus() {
+            log::error!("Could not focus Murmur from the tray: {error}");
+        }
+    }
+}
+
 pub fn run() {
     tauri::Builder::default()
         .plugin(
@@ -139,27 +153,30 @@ pub fn run() {
         .setup(|app| {
             use tauri::WindowEvent;
             use tauri::menu::{Menu, MenuItem};
-            use tauri::tray::TrayIconBuilder;
+            use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 
             let show = MenuItem::with_id(app, "show", "Open Murmur", true, None::<&str>)?;
             let quit = MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?;
             let menu = Menu::with_items(app, &[&show, &quit])?;
-            let tray_icon =
-                tauri::image::Image::from_bytes(include_bytes!("../icons/tray-icon.png"))?;
+            let tray_icon = tauri::image::Image::from_bytes(include_bytes!("../icons/icon.png"))?;
+            let tray_app = app.handle().clone();
             TrayIconBuilder::new()
                 .icon(tray_icon)
                 .menu(&menu)
-                .on_menu_event(move |app, event| match event.id.as_ref() {
-                    "show" => {
-                        if let Some(window) = app.get_webview_window("main") {
-                            if let Err(error) = window.show() {
-                                log::error!("Could not restore Murmur from the tray: {error}");
-                            }
-                            if let Err(error) = window.set_focus() {
-                                log::error!("Could not focus the Murmur window: {error}");
-                            }
-                        }
+                .show_menu_on_left_click(false)
+                .show_menu_on_right_click(true)
+                .on_tray_icon_event(move |_, event| {
+                    if let TrayIconEvent::Click {
+                        button: MouseButton::Left,
+                        button_state: MouseButtonState::Up,
+                        ..
+                    } = event
+                    {
+                        restore_main_window(&tray_app);
                     }
+                })
+                .on_menu_event(move |app, event| match event.id.as_ref() {
+                    "show" => restore_main_window(app),
                     "quit" => {
                         app.exit(0);
                     }
