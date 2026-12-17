@@ -32,6 +32,7 @@ const MODEL_WEIGHT_HASHES: [(&str, &str); 2] = [
 const PYTHON_INSTALL_ARCHIVE_URL: &str = "https://github.com/astral-sh/python-build-standalone/releases/download/20261215/cpython-3.12.16%2B20261215-x86_64-pc-windows-msvc-install_only_stripped.tar.gz";
 const PYTHON_INSTALL_ARCHIVE_SHA256: &str =
     "51ce1061f62891598a63d3adefd55d4e6381ac82f2d2dbc7fe352511789831da";
+const PYTHON_INSTALL_BODY_TIMEOUT: Duration = Duration::from_secs(10 * 60);
 const QWEN_PACKAGE: &str = "qwen-asr==0.0.6";
 const CUDA_TORCH_INDEX: &str = "https://download.pytorch.org/whl/cu128";
 const CPU_TORCH_INDEX: &str = "https://download.pytorch.org/whl/cpu";
@@ -615,7 +616,7 @@ fn download_python_runtime(destination: &Path) -> Result<(), String> {
         .tls_config(tls_config)
         .timeout_connect(Some(Duration::from_secs(10)))
         .timeout_recv_response(Some(Duration::from_secs(30)))
-        .timeout_recv_body(Some(Duration::from_secs(30)))
+        .timeout_recv_body(Some(PYTHON_INSTALL_BODY_TIMEOUT))
         .build()
         .new_agent();
     let response = agent

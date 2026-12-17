@@ -23,6 +23,7 @@
 ## Qwen setup takes a long time or fails
 
 - The first setup downloads a managed Python runtime and Python packages, followed by roughly 4.37 GiB of model weights. Package installation can take several minutes and needs additional free space under application-local data.
+- If setup reports a Python runtime archive receive timeout, check the connection and retry the Qwen download. Murmur allows longer pauses while receiving this archive; a failed attempt is not treated as an installed runtime.
 - Check network access to GitHub, PyPI, the PyTorch wheel index, and Hugging Face. Retry after connectivity is restored.
 - Murmur does not require a separately installed system Python. Advanced users may set `MURMUR_QWEN_PYTHON` to an existing supported interpreter; an invalid override prevents use of the managed runtime until it is removed.
 - If CUDA setup or model loading fails, select CPU or allow the automatic fallback. CPU inference uses more RAM and is slower.
