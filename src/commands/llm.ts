@@ -1,0 +1,94 @@
+import { invoke, isTauri } from '@tauri-apps/api/core'
+import { open } from '@tauri-apps/plugin-dialog'
+import type {
+  LlmDiscovery,
+  LlmDownloadProgress,
+  LlmProviderKind,
+  ModelStorageStatus,
+} from '../types'
+
+function assertDesktopApp(): void {
+  if (!isTauri()) {
+    throw new Error('Local LLM providers are available only in the Murmur desktop app.')
+  }
+}
+
+export async function discoverLlmModels(
+  provider: LlmProviderKind,
+  endpoint: string,
+  directories: string[],
+): Promise<LlmDiscovery> {
+  assertDesktopApp()
+  return invoke<LlmDiscovery>('discover_llm_models', { provider, endpoint, directories })
+}
+
+export async function getLlmModelDetails(
+  provider: LlmProviderKind,
+  endpoint: string,
+  model: string,
+): Promise<unknown> {
+  assertDesktopApp()
+  return invoke('get_llm_model_details', { provider, endpoint, model })
+}
+
+export async function loadLlmModel(
+  provider: LlmProviderKind,
+  endpoint: string,
+  model: string,
+): Promise<void> {
+  assertDesktopApp()
+  return invoke('load_llm_model', { provider, endpoint, model })
+}
+
+export async function unloadLlmModel(
+  provider: LlmProviderKind,
+  endpoint: string,
+  model: string,
+): Promise<void> {
+  assertDesktopApp()
+  return invoke('unload_llm_model', { provider, endpoint, model })
+}
+
+export async function pullLlmModel(
+  provider: LlmProviderKind,
+  endpoint: string,
+  model: string,
+): Promise<void> {
+  assertDesktopApp()
+  return invoke('pull_llm_model', { provider, endpoint, model })
+}
+
+export async function downloadGgufModel(modelId: string, directory: string): Promise<string> {
+  assertDesktopApp()
+  return invoke<string>('download_gguf_model', { modelId, directory })
+}
+
+export async function deleteLlmModel(
+  provider: LlmProviderKind,
+  endpoint: string,
+  model: string,
+): Promise<void> {
+  assertDesktopApp()
+  return invoke('delete_llm_model', { provider, endpoint, model })
+}
+
+export async function getModelStorageStatus(directory: string): Promise<ModelStorageStatus> {
+  assertDesktopApp()
+  return invoke<ModelStorageStatus>('get_model_storage_status', { directory })
+}
+
+export async function chooseModelDirectory(): Promise<string | null> {
+  assertDesktopApp()
+  const selected = await open({
+    directory: true,
+    multiple: false,
+    title: 'Choose a local model directory',
+  })
+  return typeof selected === 'string' ? selected : null
+}
+
+export type LlmProgressPayload = {
+  provider: LlmDownloadProgress['provider']
+  model: string
+  progress: LlmDownloadProgress['progress']
+}

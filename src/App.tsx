@@ -85,6 +85,24 @@ function App() {
           interfaceLanguage: mergedSettings.interfaceLanguage === 'ru' ? 'ru' : 'en',
           microphone: mergedSettings.microphone || 'default',
           asrProvider: mergedSettings.asrProvider === 'qwen3' ? 'qwen3' : 'whisper',
+          llmProvider: mergedSettings.llmProvider === 'llamaCpp' ? 'llamaCpp' : 'ollama',
+          llmEndpoint: typeof mergedSettings.llmEndpoint === 'string' && mergedSettings.llmEndpoint
+            ? mergedSettings.llmEndpoint
+            : DEFAULT_SETTINGS.llmEndpoint,
+          llmModel: typeof mergedSettings.llmModel === 'string' ? mergedSettings.llmModel : '',
+          modelDirectory: typeof mergedSettings.modelDirectory === 'string' ? mergedSettings.modelDirectory : '',
+          modelSearchDirectories: Array.isArray(mergedSettings.modelSearchDirectories)
+            ? mergedSettings.modelSearchDirectories.filter((directory): directory is string => typeof directory === 'string')
+            : [],
+          llmTemperature: Number.isFinite(mergedSettings.llmTemperature)
+            ? Math.min(2, Math.max(0, mergedSettings.llmTemperature))
+            : DEFAULT_SETTINGS.llmTemperature,
+          llmTopP: Number.isFinite(mergedSettings.llmTopP)
+            ? Math.min(1, Math.max(0.1, mergedSettings.llmTopP))
+            : DEFAULT_SETTINGS.llmTopP,
+          llmContextLength: [2048, 4096, 8192, 16384, 32768].includes(mergedSettings.llmContextLength)
+            ? mergedSettings.llmContextLength
+            : DEFAULT_SETTINGS.llmContextLength,
           recordingMode: mergedSettings.recordingMode === 'Push to talk'
             ? 'Push to talk'
             : 'Always Listening',

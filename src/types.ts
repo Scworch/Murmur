@@ -18,6 +18,7 @@ export interface RuntimeStatus {
 
 export type AsrBackend = 'auto' | 'cuda' | 'cpu'
 export type AsrProviderKind = 'whisper' | 'qwen3'
+export type LlmProviderKind = 'ollama' | 'llamaCpp'
 export type AsrState = 'idle' | 'downloading' | 'loading' | 'loaded' | 'transcribing' | 'error'
 
 export interface AsrCapabilities {
@@ -64,6 +65,13 @@ export interface AppSettings {
   pushToTalkToggle: boolean
   asrProvider: AsrProviderKind
   asrBackend: AsrBackend
+  llmProvider: LlmProviderKind
+  llmEndpoint: string
+  llmModel: string
+  modelSearchDirectories: string[]
+  llmTemperature: number
+  llmTopP: number
+  llmContextLength: number
   interfaceMode: 'Dark' | 'Light'
   modelDirectory: string
   performanceMode: 'Balanced' | 'Efficiency' | 'Quality'
@@ -75,6 +83,51 @@ export interface AudioDevice {
   id: string
   name: string
   isDefault: boolean
+}
+
+export interface LlmModel {
+  id: string
+  name: string
+  provider: LlmProviderKind
+  source: string
+  path: string | null
+  sizeBytes: number | null
+  format: string | null
+  family: string | null
+  parameterSize: string | null
+  quantization: string | null
+  contextLength: number | null
+  loaded: boolean
+  lifecycleManaged: boolean
+  compatible: boolean
+  compatibilityDetail: string
+  supportsChat: boolean
+  supportsEmbeddings: boolean
+}
+
+export interface LlmDiscovery {
+  runtimeAvailable: boolean
+  runtimeDetail: string
+  models: LlmModel[]
+  scanErrors: string[]
+}
+
+export interface ModelStorageStatus {
+  directory: string
+  directoryExists: boolean
+  freeBytes: number
+}
+
+export interface LlmDownloadProgress {
+  provider: LlmProviderKind
+  model: string
+  progress: {
+    status?: string
+    total?: number
+    completed?: number
+    digest?: string
+    [key: string]: unknown
+  }
 }
 
 export interface AudioStatus {

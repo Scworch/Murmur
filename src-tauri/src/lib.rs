@@ -7,6 +7,7 @@ use tauri::Manager;
 
 mod asr;
 mod audio;
+mod llm;
 #[cfg(windows)]
 mod resources;
 
@@ -247,6 +248,7 @@ pub fn run() {
                 .build(),
         )
         .plugin(tauri_plugin_store::Builder::default().build())
+        .plugin(tauri_plugin_dialog::init())
         .plugin({
             tauri_plugin_global_shortcut::Builder::new()
                 .with_shortcut("Control+Shift+Space")
@@ -310,7 +312,16 @@ pub fn run() {
             audio::list_audio_devices,
             audio::get_audio_status,
             audio::start_audio_capture,
-            audio::stop_audio_capture
+            audio::stop_audio_capture,
+            llm::discover_llm_models,
+            llm::get_llm_model_details,
+            llm::load_llm_model,
+            llm::unload_llm_model,
+            llm::pull_llm_model,
+            llm::download_gguf_model,
+            llm::delete_llm_model,
+            llm::generate_llm_text,
+            llm::get_model_storage_status
         ])
         .setup(|app| {
             use tauri::WindowEvent;

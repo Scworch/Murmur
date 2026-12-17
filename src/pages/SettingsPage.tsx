@@ -12,6 +12,7 @@ import type {
   RuntimeStatus,
 } from '../types'
 import { StatusChip, type StatusTone } from '../components/StatusChip'
+import { LlmSettingsSection } from '../components/LlmSettingsSection'
 import { useTranslate } from '../i18n'
 
 interface SettingsPageProps {
@@ -453,6 +454,11 @@ export function SettingsPage({
               </AudioSettingRow>
             </div>
           </section>
+          <LlmSettingsSection
+            isDesktopApp={isDesktopApp}
+            settings={settings}
+            onSettingsChange={onSettingsChange}
+          />
         </div>
 
         <section

@@ -27,6 +27,7 @@ The interface and microphone capture run without downloading the Whisper model. 
 - `src/hooks` - frontend audio, ASR, and lifecycle integration
 - `src/types.ts` - shared frontend contracts
 - `src-tauri/src/lib.rs` - desktop core, Tauri commands, plugins, tray, and migration
+- `src-tauri/src/llm` - shared LLM provider contract, Ollama and llama.cpp adapters, GGUF scanning and verified catalog downloads
 - `src-tauri/src/audio` - device enumeration, capture lifecycle, resampling, segmentation, and VAD
 - `src-tauri/src/asr` - shared provider interface, Whisper runtime, Qwen Python worker, model lifecycle, and transcription queue
 - `src-tauri/models` - bundled Silero ONNX model and its license
@@ -43,6 +44,16 @@ Whisper large-v3 Turbo is downloaded only after the user requests it in Settings
 Qwen3-ASR-1.7B is an optional independent provider. Selecting it and choosing **Download model** lazily creates an isolated Python environment under Murmur's local application data, installs the official `qwen-asr` Transformers backend and a CUDA-enabled PyTorch runtime when an NVIDIA driver is present (otherwise CPU PyTorch), then downloads the model. The Python worker is not started at application launch. It receives JSON Lines control messages and length-prefixed PCM bytes over private stdin/stdout pipes; it does not open an HTTP server or write audio to disk. Segments are transcribed sequentially and published as final results; the Transformers backend is not treated as a streaming API. Models and Python packages remain outside the repository and installer. `Auto` uses CUDA when the worker reports it available and falls back to CPU if CUDA model loading fails. The worker is stopped when switching providers, keeping only one heavy model resident by default. Offline inference uses the already-downloaded local model and installed Python packages. The worker appears in the process resource details, including RAM and per-process GPU memory when Windows exposes it.
 
 The bundled Silero model is from the [official Silero VAD repository](https://github.com/snakers4/silero-vad), pinned to commit `446da2ad95fc90d67a3b12e12ea3f5410b9b3ec4` and licensed under MIT; see `src-tauri/models/LICENSE-silero-vad.txt`.
+
+## Local language models
+
+Settings can inspect an Ollama runtime at `http://127.0.0.1:11434` or a llama.cpp server/router at `http://127.0.0.1:8080`. Runtime requests are restricted to loopback addresses. Ollama model inventory and lifecycle operations use its documented HTTP API; llama.cpp discovery and lifecycle operations use its documented router API. A running llama.cpp single-model server can expose its active model, but download, load, and unload require a compatible router.
+
+The local scanner reads GGUF headers and selected metadata from user-added folders. GGUF compatibility is specific to llama.cpp; a file discovered locally is not treated as a model already loaded or indexed by a runtime. Ollama and llama.cpp cache files remain runtime-managed and Murmur does not relocate or delete them.
+
+The small recommended catalog is grouped by conservative memory tiers. Estimates include model weights, an approximate KV cache at the suggested context, and inference-engine overhead; actual requirements vary by architecture and runtime. Qwen3 model file sizes use the published GGUF catalog entries. Murmur's direct GGUF download verifies the host-reported SHA-256 and exact file size and checks available disk space before starting. Ollama pulls are managed by Ollama itself.
+
+Default generation values are temperature `0.2`, top-p `0.9`, and context `4096`; sampling controls are in Advanced Settings. Prompt construction from transcripts and generation workflows are not part of this stage.
 
 Closing the main window hides Murmur to the Windows system tray. Left-clicking the rounded tray icon restores the window; right-clicking opens the tray menu, where **Quit** exits the app. Launching a second copy restores the existing window rather than starting another instance. On startup, Murmur refreshes a per-user Start Menu shortcut so Windows Search targets the executable for the build currently launched. The bottom status strip samples CPU, RAM, GPU engine utilization, and per-process GPU memory for Murmur and its child processes (including WebView2 when it is launched as a child). Hover or keyboard-focus the process count to view each process's PID and CPU/GPU/RAM/VRAM usage. GPU counters that Windows or the installed driver does not expose are shown as unavailable. Settings reports the running executable's version, build ID, profile, build time, and full executable path. The status-bar crosshair starts an element picker: hover to identify a UI block, click to pin its CSS selector, and copy it for troubleshooting; Escape cancels inspection.
 
