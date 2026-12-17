@@ -13,6 +13,7 @@
   --danger: #ff888b;
   --info: #8ab4f8;
   --font-mono: "Cascadia Code", "Cascadia Mono", Consolas, monospace;
+  --font-wordmark: "Caveat", cursive;
 }
 
 .app-shell {
@@ -32,38 +33,33 @@
   background: var(--sidebar);
 }
 
-.brand-mark {
+.brand-wordmark {
   display: flex;
-  min-height: 38px;
+  width: 100%;
+  min-height: 64px;
   align-items: center;
-  gap: 10px;
-  padding: 2px 6px;
+  justify-content: center;
+  padding: 0 2px;
   color: var(--text);
 }
 
-.brand-symbol {
-  display: grid;
-  width: 30px;
-  height: 30px;
-  place-items: center;
-  border: 1px solid var(--line-strong);
-  background: var(--surface-raised);
-  color: var(--accent);
-  font-size: 15px;
-  font-weight: 700;
-}
-
 .brand-name {
-  font-size: 14px;
-  font-weight: 650;
-  letter-spacing: .01em;
+  display: block;
+  width: 100%;
+  color: var(--text);
+  font-family: var(--font-wordmark);
+  font-size: 58px;
+  font-weight: 600;
+  line-height: 1;
+  text-align: center;
+  white-space: nowrap;
 }
 
 .sidebar-nav {
   display: flex;
   flex-direction: column;
   gap: 4px;
-  margin-top: 36px;
+  margin-top: 10px;
 }
 
 .nav-item {
@@ -830,12 +826,10 @@
 @media (max-width: 680px) {
   .app-shell { grid-template-columns: 62px minmax(0, 1fr); }
   .sidebar { align-items: center; padding: 13px 5px 10px; }
-  .brand-mark { padding: 0; }
-  .brand-symbol { width: 34px; height: 34px; }
-  .brand-name,
+  .brand-wordmark { display: none; }
   .nav-item span,
   .runtime-indicator-copy { display: none; }
-  .sidebar-nav { width: 100%; margin-top: 28px; }
+  .sidebar-nav { width: 100%; margin-top: 62px; }
   .nav-item {
     min-height: 44px;
     grid-template-columns: 1fr;

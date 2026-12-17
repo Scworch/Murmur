@@ -17,11 +17,10 @@ colors:
   info: "#8ab4f8"
 typography:
   display:
-    fontFamily: "\"Segoe UI Variable\", \"Segoe UI\", sans-serif"
-    fontSize: "25px"
-    fontWeight: 650
-    lineHeight: 1.2
-    letterSpacing: "-0.025em"
+    fontFamily: "Caveat, cursive"
+    fontSize: "58px"
+    fontWeight: 600
+    lineHeight: 1
   headline:
     fontFamily: "\"Segoe UI Variable\", \"Segoe UI\", sans-serif"
     fontSize: "14px"
@@ -96,7 +95,7 @@ The visual character comes from a blue-black IDE-like field, cool steel dividers
 The palette is deliberately low-chroma and inspection-oriented: neutral blue-black surfaces carry most of the screen, while mint marks ready state and amber/red reserve attention for unresolved or failed conditions.
 
 ### Primary
-- **Inspection Mint** (`#59d8a5`): Use for the brand mark, ready markers, the active rail icon, selection/focus cues, and selection text. It is the only positive signal; it is not used as a large surface fill.
+- **Inspection Mint** (`#59d8a5`): Use for ready markers, the active rail icon, selection/focus cues, and selection text. The wordmark stays foreground-colored; mint is the only positive signal and is not used as a large surface fill.
 
 ### Secondary
 - **Runtime Blue** (`#8ab4f8`): Reserved for informational interaction emphasis, notably the retry hover treatment.
@@ -108,7 +107,7 @@ The palette is deliberately low-chroma and inspection-oriented: neutral blue-bla
 - **Canvas** (`#0d1117`): Root, workspace, and scrollbar track.
 - **Sidebar** (`#101720`): Left rail.
 - **Surface** (`#121a23`): Panels, chips, and table surfaces.
-- **Raised Surface** (`#18232d`): Brand mark and raised utility controls.
+- **Raised Surface** (`#18232d`): Raised utility controls.
 - **Active Surface** (`#202c37`): Active navigation and selected row/loading skeleton treatment.
 - **Steel Line** (`#283746`): Default 1px borders and dividers.
 - **Strong Steel** (`#3a4b5b`): Emphasized borders, headings, scrollbars, and table dividers.
@@ -118,24 +117,27 @@ The palette is deliberately low-chroma and inspection-oriented: neutral blue-bla
 ### Named Rules
 **The State Color Rule.** State dots and state text must come from real load or runtime state. Mint means ready, amber means loading or unavailable, red means error, and muted means no usable status.
 
-**The One Accent Rule.** Mint marks the brand, active navigation, and ready states; keep it sparse and out of large surfaces. `::selection` is its only background fill, and panels remain neutral.
+**The One Accent Rule.** Mint marks active navigation and ready states; keep it sparse and out of large surfaces. The Caveat wordmark stays foreground-colored. `::selection` is mint's only background fill, and panels remain neutral.
 
 ## Typography
 
-**Display Font:** Segoe UI Variable, Segoe UI, sans-serif
+**Display Font:** Caveat, cursive (Google Fonts, bundled locally)
 **Body Font:** Segoe UI Variable, Segoe UI, sans-serif
 **Label/Mono Font:** Cascadia Code, Cascadia Mono, Consolas, monospace
 
-The system uses Windows native UI typography for readable hierarchy and reserves Cascadia-family mono for watch keys, runtime labels, numeric metadata, setting values, and counts. This keeps technical values tabular while preserving a natural UI voice.
+The sidebar wordmark uses Caveat; page and control copy keeps the Windows UI sans. Cascadia-family mono remains reserved for watch keys, runtime labels, numeric metadata, setting values, and counts.
 
 ### Hierarchy
-- **Display** (`650`, `25px`, `1.2`, `-0.025em`): Page title; at small widths it becomes `22px`.
+- **Display** (`600`, `58px`, `1`): Text-only Murmur wordmark across the desktop sidebar.
+- **Page title** (`650`, `25px`/`22px`, `1.2`, `-0.025em`): Page heading in the Windows UI sans.
 - **Headline** (`650`, `14px`/`16px`, `1.2`): Panel, section, and state-panel headings.
 - **Title** (`600`, `12px`/`13px`, `1.45`): Compact labels, transcript headings, and control text.
 - **Body** (`400`, `13px`, `1.45`/`1.55`): Descriptions and state-panel copy.
 - **Label** (`500`, `10px`/`11px`, `1.3`/`1.5`, tabular): Watch keys, status chips, table headings, runtime labels, and settings values.
 
 ### Named Rules
+**The Wordmark Rule.** Reserve Caveat for the sidebar wordmark; page titles and interface copy stay in the Windows UI sans.
+
 **The Compact Text Rule.** Secondary copy stays in 12px or 13px text with 1.45 or 1.55 line-height and 60ch or less when used as a state-panel/transcript measure.
 
 ## Layout
@@ -160,8 +162,10 @@ Containers are square or essentially square: trace, inspector, settings, status,
 ## Components
 
 ### Navigation
-- **Style:** 216px sidebar by default, 62px icon rail at 680px.
+- **Style:** 216px sidebar by default, 62px icon rail at 680px; the desktop wordmark is text-only, centered, and hidden in the compact rail.
+- **Wordmark:** Caveat at 58px uses most of the available sidebar width; no separate logo symbol.
 - **Items:** 42px desktop height, 44px mobile height, 20px icon column, 11px horizontal padding, 11px icon-to-label gap.
+- **Icons:** Lucide outline icons use a consistent 1.7px stroke, at 19px in navigation and 20px for recording.
 - **Default:** Transparent surface, muted text.
 - **Hover:** Steel border, surface fill, foreground text.
 - **Active:** Stronger steel border, active surface fill, foreground text, mint icon.
@@ -209,6 +213,7 @@ Containers are square or essentially square: trace, inspector, settings, status,
 ### Do:
 - **Do** use the blue-black canvas and tonal surface hierarchy for inspection layouts.
 - **Do** use 1px steel borders, mono labels, tabular numerals, and in-place state markers.
+- **Do** keep Caveat to the wordmark and use Lucide outline icons consistently.
 - **Do** preserve a 216px rail at desktop widths and collapse it to 62px at 680px.
 - **Do** keep transcript and state explanations honest, with exact implementation limits where the build does not yet provide a capability.
 - **Do** use 160ms transitions for state feedback and honor reduced motion.
@@ -217,6 +222,7 @@ Containers are square or essentially square: trace, inspector, settings, status,
 ### Don't:
 - **Don't** add gradients, glowing edges, hard offset shadows, or elevated-card treatments.
 - **Don't** turn status information into an equal-card grid or decorative dashboard.
+- **Don't** reintroduce a separate sidebar logo glyph; the brand is the text wordmark.
 - **Don't** add sample transcripts, sample sessions, or fictional runtime values.
 - **Don't** document recording, ASR, AI processing, or audio capture as implemented behavior.
 - **Don't** round panels or controls: square containers are the established form language.

@@ -25,8 +25,7 @@ export function Sidebar({ page, onNavigate, runtimeStatusState }: SidebarProps) 
 
   return (
     <aside className="sidebar">
-      <div className="brand-mark">
-        <span className="brand-symbol" aria-hidden="true">M</span>
+      <div className="brand-wordmark">
         <span className="brand-name">Murmur</span>
       </div>
       <nav className="sidebar-nav" aria-label="Primary navigation">
