@@ -102,3 +102,70 @@ export async function deleteTranscriptSegment(segmentId: number): Promise<void> 
   const db = await initializeDatabase()
   await db.execute('DELETE FROM transcript_segments WHERE id = ?', [segmentId])
 }
+
+export interface ProjectRecord {
+  id: number
+  name: string
+  description: string
+  root_path: string | null
+  active: number
+  index_status: string
+  index_updated_at: string | null
+  created_at: string
+  updated_at: string
+}
+
+export async function listProjects(): Promise<ProjectRecord[]> {
+  const db = await initializeDatabase()
+  return db.select<ProjectRecord[]>(
+    'SELECT id, name, description, root_path, active, index_status, index_updated_at, created_at, updated_at FROM projects ORDER BY active DESC, name ASC',
+  )
+}
+
+export async function createProject(name: string, rootPath: string | null = null): Promise<number> {
+  const db = await initializeDatabase()
+  await db.execute('UPDATE projects SET active = 0', [])
+  const result = await db.execute(
+    'INSERT INTO projects (name, description, root_path, active) VALUES (?, ?, ?, 1)',
+    [name, '', rootPath],
+  )
+  return Number(result.lastInsertId)
+}
+
+export async function selectProject(projectId: number): Promise<void> {
+  const db = await initializeDatabase()
+  await db.execute('UPDATE projects SET active = 0', [])
+  await db.execute(
+    'UPDATE projects SET active = 1, updated_at = ? WHERE id = ?',
+    [new Date().toISOString(), projectId],
+  )
+}
+
+export async function saveThought(
+  projectId: number | null,
+  sessionId: number | null,
+  originalTranscript: string,
+  cleanedThought: string,
+  generatedPrompt: string,
+  provider: 'ollama' | 'llamaCpp' | 'strata',
+  model: string,
+  clarificationHistory: string,
+): Promise<number> {
+  const db = await initializeDatabase()
+  const result = await db.execute(
+    `INSERT INTO thoughts
+     (project_id, session_id, original_transcript, cleaned_thought, generated_prompt, status, llm_provider, llm_model, clarification_history)
+     VALUES (?, ?, ?, ?, ?, 'generated', ?, ?, ?)`,
+    [
+      projectId,
+      sessionId,
+      originalTranscript,
+      cleanedThought,
+      generatedPrompt,
+      provider,
+      model,
+      clarificationHistory,
+    ],
+  )
+  return Number(result.lastInsertId)
+}

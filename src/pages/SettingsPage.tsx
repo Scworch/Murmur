@@ -1,4 +1,5 @@
-import type { ReactNode } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
+import { getLlmStatus, listLlmModels } from '../commands/llm'
 import type {
   AppSettings,
   AsrCapabilities,
@@ -9,6 +10,8 @@ import type {
   BuildInfo,
   CapabilityStatus,
   LoadStatus,
+  LlmModelInfo,
+  LlmStatus,
   RuntimeStatus,
 } from '../types'
 import { StatusChip, type StatusTone } from '../components/StatusChip'
@@ -164,6 +167,26 @@ export function SettingsPage({
     ? `${(asrCapabilities.modelSizeBytes / 1_073_741_824).toFixed(2)} GiB`
     : asrStatus.provider === 'qwen3' ? '4.37 GiB' : '1.51 GiB'
   const modelSizeLabel = t('about {size}').replace('{size}', modelSize)
+  const [llmModels, setLlmModels] = useState<LlmModelInfo[]>([])
+  const [llmStatus, setLlmStatus] = useState<LlmStatus | null>(null)
+  const [llmStatusState, setLlmStatusState] = useState<LoadStatus>(isDesktopApp ? 'loading' : 'unavailable')
+
+  useEffect(() => {
+    if (!isDesktopApp) return
+    let active = true
+    void Promise.all([
+      getLlmStatus(settings.llmProvider, settings.llmBaseUrl),
+      listLlmModels(settings.llmProvider, settings.llmBaseUrl),
+    ]).then(([status, models]) => {
+      if (!active) return
+      setLlmStatus(status)
+      setLlmModels(models)
+      setLlmStatusState(status.available ? 'ready' : 'error')
+    }).catch(() => {
+      if (active) setLlmStatusState('error')
+    })
+    return () => { active = false }
+  }, [isDesktopApp, settings.llmProvider, settings.llmBaseUrl])
 
   return (
     <div className="page settings-page" data-debug-name="Page / Settings / Workspace">
@@ -454,6 +477,92 @@ export function SettingsPage({
             </div>
           </section>
         </div>
+
+        <section
+          className="settings-section"
+          data-debug-name="Page / Settings / Local LLM providers"
+        >
+          <header className="settings-section-heading">
+            <h2>{t('Local LLM')}</h2>
+            <p>{t('Thought-to-prompt provider and model')}</p>
+          </header>
+          <div className="settings-controls">
+            <AudioSettingRow
+              label="LLM provider"
+              detail={llmStatus?.detail ?? t('Checking local LLM provider')}
+            >
+              <select
+                aria-label={t('LLM provider')}
+                value={settings.llmProvider}
+                onChange={(event) => {
+                  const provider = event.currentTarget.value as AppSettings['llmProvider']
+                  const url = provider === 'ollama'
+                    ? 'http://127.0.0.1:11434'
+                    : 'http://127.0.0.1:8080'
+                  onSettingsChange({ llmProvider: provider, llmBaseUrl: url, llmModel: '' })
+                }}
+              >
+                <option value="ollama">Ollama</option>
+                <option value="llamaCpp">llama.cpp</option>
+                <option value="strata">Strata</option>
+              </select>
+            </AudioSettingRow>
+            <AudioSettingRow
+              label="Provider address"
+              detail={t('Local HTTP address; no cloud API is used')}
+            >
+              <input
+                className="settings-text-input"
+                value={settings.llmBaseUrl}
+                onChange={(event) => onSettingsChange({ llmBaseUrl: event.currentTarget.value })}
+                aria-label={t('LLM provider address')}
+              />
+            </AudioSettingRow>
+            <AudioSettingRow
+              label="LLM model"
+              detail={llmStatusState === 'loading'
+                ? t('Discovering models')
+                : t('{count} models discovered').replace('{count}', String(llmModels.length))}
+            >
+              <select
+                aria-label={t('LLM model')}
+                value={settings.llmModel}
+                onChange={(event) => onSettingsChange({ llmModel: event.currentTarget.value })}
+              >
+                <option value="">{t('Select model')}</option>
+                {llmModels.map((model) => (
+                  <option value={model.id} key={model.id}>{model.name}</option>
+                ))}
+              </select>
+            </AudioSettingRow>
+            <AudioSettingRow label="Temperature" detail="Automatic recommended value; advanced users may override it.">
+              <div className="range-control">
+                <input
+                  type="range"
+                  min="0"
+                  max="1"
+                  step="0.05"
+                  value={settings.llmTemperature}
+                  onChange={(event) => onSettingsChange({ llmTemperature: Number(event.currentTarget.value) })}
+                />
+                <output>{settings.llmTemperature.toFixed(2)}</output>
+              </div>
+            </AudioSettingRow>
+            <AudioSettingRow label="Context limit" detail="Maximum input context reserved for prompt processing.">
+              <input
+                className="settings-number-input"
+                type="number"
+                min="512"
+                max="32768"
+                step="512"
+                value={settings.llmMaxContextTokens}
+                onChange={(event) => onSettingsChange({
+                  llmMaxContextTokens: Math.min(32768, Math.max(512, Number(event.currentTarget.value))),
+                })}
+              />
+            </AudioSettingRow>
+          </div>
+        </section>
 
         <section
           className="settings-section settings-application"
