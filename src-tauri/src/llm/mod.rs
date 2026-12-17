@@ -3,11 +3,13 @@ mod gguf;
 mod llama_cpp;
 mod ollama;
 mod provider;
+mod runtime_install;
 
 use provider::LlmProvider;
 pub use provider::{
     LlmDiscovery, LlmGenerationOptions, LlmModel, LlmProviderKind, ModelStorageStatus,
 };
+pub use runtime_install::RuntimeInstallStatus;
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
 use tauri::{AppHandle, Emitter};
@@ -168,6 +170,23 @@ pub fn generate_llm_text(
     options: LlmGenerationOptions,
 ) -> Result<String, String> {
     create_provider(provider, &endpoint)?.generate(&model, &prompt, &options)
+}
+
+#[tauri::command]
+pub fn get_llm_runtime_status(
+    app: AppHandle,
+    provider: LlmProviderKind,
+    endpoint: String,
+) -> Result<RuntimeInstallStatus, String> {
+    runtime_install::get_llm_runtime_status(app, provider, endpoint)
+}
+
+#[tauri::command]
+pub fn install_llm_runtime(
+    app: AppHandle,
+    provider: LlmProviderKind,
+) -> Result<RuntimeInstallStatus, String> {
+    runtime_install::install_llm_runtime(app, provider)
 }
 
 pub(crate) fn validate_local_endpoint(endpoint: &str) -> Result<String, String> {

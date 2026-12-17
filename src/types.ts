@@ -131,6 +131,22 @@ export interface LlmDownloadProgress {
   }
 }
 
+export interface RuntimeInstallStatus {
+  provider: LlmProviderKind
+  installed: boolean
+  running: boolean
+  executablePath: string | null
+  detail: string
+}
+
+export interface RuntimeInstallProgress {
+  provider: LlmProviderKind
+  status: 'downloading' | 'verifying' | 'launching' | 'installed'
+  completed: number
+  total: number | null
+  error: string | null
+}
+
 export interface LlmGenerationOptions {
   temperature: number
   topP: number

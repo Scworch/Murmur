@@ -52,6 +52,8 @@ Settings can inspect an Ollama runtime at `http://127.0.0.1:11434` or a llama.cp
 
 The local scanner reads GGUF headers and selected metadata from user-added folders. GGUF compatibility is specific to llama.cpp; a file discovered locally is not treated as a model already loaded or indexed by a runtime. Ollama and llama.cpp cache files remain runtime-managed and Murmur does not relocate or delete them.
 
+The Language models settings page can install a missing runtime directly. Ollama uses the official Windows installer downloaded from `ollama.com`. llama.cpp uses the current Windows CPU archive selected from the official `ggml-org/llama.cpp` GitHub releases API, verifies its GitHub SHA-256 digest when the release provides one, and extracts it under Murmur's local application data directory. Runtime installation is Windows-only in this build and never replaces existing runtime files silently.
+
 The small recommended catalog is grouped by conservative memory tiers. Estimates include model weights, an approximate KV cache at the suggested context, and inference-engine overhead; actual requirements vary by architecture and runtime. Qwen3 model file sizes use the published GGUF catalog entries. Murmur's direct GGUF download verifies the host-reported SHA-256 and exact file size and checks available disk space before starting. Ollama pulls are managed by Ollama itself.
 
 Default generation values are temperature `0.2`, top-p `0.9`, and context `4096`; sampling controls are in Advanced Settings. The Thoughts page uses the selected provider and model; for catalog models, the model's recommended context is used when the context setting remains at its default.

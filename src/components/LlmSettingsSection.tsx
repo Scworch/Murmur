@@ -7,10 +7,14 @@ import {
   downloadGgufModel,
   getLlmModelDetails,
   getModelStorageStatus,
+  getLlmRuntimeStatus,
+  installLlmRuntime,
   loadLlmModel,
   pullLlmModel,
   unloadLlmModel,
   type LlmProgressPayload,
+  type RuntimeInstallStatus,
+  type RuntimeInstallProgress,
 } from '../commands/llm'
 import { MODEL_CATALOG } from '../data/modelCatalog'
 import type {
@@ -58,6 +62,12 @@ export function LlmSettingsSection({
   const [error, setError] = useState<string | null>(null)
   const [modelDetails, setModelDetails] = useState<{ id: string; value: unknown } | null>(null)
   const [downloadProgress, setDownloadProgress] = useState<LlmDownloadProgress | null>(null)
+  const [runtimeStatuses, setRuntimeStatuses] = useState<Record<LlmProviderKind, RuntimeInstallStatus | null>>({
+    ollama: null,
+    llamaCpp: null,
+  })
+  const [runtimeInstallProgress, setRuntimeInstallProgress] = useState<RuntimeInstallProgress | null>(null)
+  const [installingRuntime, setInstallingRuntime] = useState<LlmProviderKind | null>(null)
   const [newSearchDirectory, setNewSearchDirectory] = useState('')
 
   const searchDirectories = useMemo(
@@ -83,6 +93,54 @@ export function LlmSettingsSection({
       setRefreshing(false)
     }
   }, [isDesktopApp, searchDirectories, settings.llmEndpoint, settings.llmProvider])
+
+  const refreshRuntimeStatuses = useCallback(async () => {
+    if (!isDesktopApp) return
+    setError(null)
+    try {
+      const [ollama, llamaCpp] = await Promise.all([
+        getLlmRuntimeStatus('ollama', 'http://127.0.0.1:11434'),
+        getLlmRuntimeStatus('llamaCpp', 'http://127.0.0.1:8080'),
+      ])
+      setRuntimeStatuses({ ollama, llamaCpp })
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : String(reason))
+    }
+  }, [isDesktopApp])
+
+  useEffect(() => {
+    if (!isDesktopApp) return
+    let active = true
+    void Promise.all([
+      getLlmRuntimeStatus('ollama', 'http://127.0.0.1:11434'),
+      getLlmRuntimeStatus('llamaCpp', 'http://127.0.0.1:8080'),
+    ]).then(([ollama, llamaCpp]) => {
+      if (active) setRuntimeStatuses({ ollama, llamaCpp })
+    }).catch((reason: unknown) => {
+      if (active) setError(reason instanceof Error ? reason.message : String(reason))
+    })
+    return () => {
+      active = false
+    }
+  }, [isDesktopApp, refreshRuntimeStatuses])
+
+  useEffect(() => {
+    if (!isDesktopApp) return
+    let active = true
+    let unlisten: (() => void) | undefined
+    void listen<RuntimeInstallProgress>('llm-runtime-install-progress', (event) => {
+      if (active) setRuntimeInstallProgress(event.payload)
+    }).then((stopListening) => {
+      if (active) unlisten = stopListening
+      else stopListening()
+    }).catch((reason: unknown) => {
+      if (active) setError(reason instanceof Error ? reason.message : String(reason))
+    })
+    return () => {
+      active = false
+      unlisten?.()
+    }
+  }, [isDesktopApp])
 
   useEffect(() => {
     if (!isDesktopApp) return
@@ -243,6 +301,22 @@ export function LlmSettingsSection({
     setNewSearchDirectory('')
   }, [newSearchDirectory, onSettingsChange, settings.modelSearchDirectories])
 
+  const installRuntime = useCallback(async (provider: LlmProviderKind) => {
+    setInstallingRuntime(provider)
+    setRuntimeInstallProgress(null)
+    setError(null)
+    try {
+      const status = await installLlmRuntime(provider)
+      setRuntimeStatuses((current) => ({ ...current, [provider]: status }))
+      await refreshRuntimeStatuses()
+      await refreshModels()
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : String(reason))
+    } finally {
+      setInstallingRuntime(null)
+    }
+  }, [refreshModels, refreshRuntimeStatuses])
+
   const models = discovery?.models ?? []
   const selectedModelPresent = models.some((model) => model.id === settings.llmModel)
   const progressModel = downloadProgress?.model === busyModel ? downloadProgress.progress : null
@@ -310,6 +384,74 @@ export function LlmSettingsSection({
             >
               {t(refreshing ? 'Scanning…' : 'Refresh models')}
             </button>
+          </div>
+
+          <header className="settings-section-heading settings-subsection-heading">
+            <h2>{t('Install local runtimes')}</h2>
+            <p>{t('Install Ollama or llama.cpp directly through Murmur. Downloads use official providers and stay on this device.')}</p>
+          </header>
+          <div className="llm-runtime-install-grid">
+            {(['ollama', 'llamaCpp'] as LlmProviderKind[]).map((provider) => {
+              const status = runtimeStatuses[provider]
+              const providerName = provider === 'ollama' ? 'Ollama' : 'llama.cpp'
+              const isInstalling = installingRuntime === provider
+              const progress = runtimeInstallProgress?.provider === provider ? runtimeInstallProgress : null
+              const progressPercent = progress?.total
+                ? Math.min(100, Math.round(progress.completed / progress.total * 100))
+                : null
+              return (
+                <article className="llm-runtime-install-card" key={provider}>
+                  <div className="llm-runtime-install-heading">
+                    <div>
+                      <span className={`llm-status-dot${status?.running ? ' is-ready' : status?.installed ? ' is-warning' : ''}`} />
+                      <strong>{providerName}</strong>
+                    </div>
+                    <span className={status?.running ? 'llm-runtime-installed is-running' : status?.installed ? 'llm-runtime-installed' : 'llm-runtime-installed is-missing'}>
+                      {t(status?.running ? 'Running' : status?.installed ? 'Installed' : 'Not installed')}
+                    </span>
+                  </div>
+                  <p>{t(status?.detail ?? 'Checking local runtime')}</p>
+                  {progress ? (
+                    <div className="llm-progress llm-runtime-progress">
+                      <span>{t(
+                        progress.status === 'verifying'
+                          ? 'Verifying download'
+                          : progress.status === 'launching'
+                            ? 'Launching official installer'
+                            : progress.status === 'installed'
+                              ? 'Runtime installed'
+                              : 'Downloading runtime',
+                      )}{progressPercent === null ? '' : ` · ${progressPercent}%`}</span>
+                      {progress.status !== 'launching' && progress.status !== 'installed' ? (
+                        <progress
+                          max={progress.total ?? 100}
+                          value={progress.completed}
+                          aria-label={t('Runtime installation progress')}
+                        />
+                      ) : null}
+                    </div>
+                  ) : null}
+                  <div className="llm-runtime-install-actions">
+                    <button
+                      type="button"
+                      className="retry-button"
+                      disabled={isInstalling || installingRuntime !== null}
+                      onClick={() => { void installRuntime(provider) }}
+                    >
+                      {t(isInstalling ? 'Installing…' : status?.installed ? 'Reinstall / repair' : 'Install')}
+                    </button>
+                    <button
+                      type="button"
+                      className="refresh-devices-button"
+                      disabled={isInstalling}
+                      onClick={() => { void refreshRuntimeStatuses() }}
+                    >
+                      {t('Check status')}
+                    </button>
+                  </div>
+                </article>
+              )
+            })}
           </div>
 
           <div className={`llm-runtime-message ${discovery?.runtimeAvailable ? 'is-ready' : 'is-warning'}`} role="status">

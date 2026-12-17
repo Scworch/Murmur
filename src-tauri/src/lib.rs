@@ -384,7 +384,9 @@ pub fn run() {
             llm::download_gguf_model,
             llm::delete_llm_model,
             llm::generate_llm_text,
-            llm::get_model_storage_status
+            llm::get_model_storage_status,
+            llm::get_llm_runtime_status,
+            llm::install_llm_runtime
         ])
         .setup(|app| {
             use tauri::WindowEvent;

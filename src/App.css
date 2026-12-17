@@ -1816,6 +1816,77 @@
   background: currentColor;
 }
 
+.llm-runtime-install-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 9px;
+  margin-bottom: 4px;
+}
+
+.llm-runtime-install-card {
+  min-width: 0;
+  padding: 13px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+}
+
+.llm-runtime-install-heading,
+.llm-runtime-install-heading > div,
+.llm-runtime-install-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.llm-runtime-install-heading {
+  justify-content: space-between;
+}
+
+.llm-runtime-install-heading > div {
+  min-width: 0;
+  color: var(--text);
+}
+
+.llm-runtime-install-card p {
+  min-height: 34px;
+  margin: 9px 0;
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1.5;
+}
+
+.llm-runtime-installed {
+  flex: 0 0 auto;
+  padding: 3px 7px;
+  border: 1px solid var(--line);
+  border-radius: 99px;
+  color: var(--muted);
+  font-size: 9px;
+  text-transform: uppercase;
+  letter-spacing: .08em;
+}
+
+.llm-runtime-installed.is-running {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.llm-runtime-installed.is-missing {
+  border-color: var(--warning);
+  color: var(--warning);
+}
+
+.llm-runtime-progress {
+  margin: 7px 0 9px;
+}
+
+.llm-runtime-install-actions {
+  flex-wrap: wrap;
+}
+
+.llm-status-dot.is-ready { color: var(--accent); }
+.llm-status-dot.is-warning { color: var(--warning); }
+
 .llm-selection { margin-top: 4px; }
 
 .llm-catalog-grid {
@@ -2288,6 +2359,7 @@
   .record-meta { padding: 0 2px 2px; }
   .settings-control-row { grid-template-columns: minmax(0, 1fr); gap: 7px; }
   .llm-provider-controls { grid-template-columns: minmax(0, 1fr); align-items: stretch; }
+  .llm-runtime-install-grid { grid-template-columns: minmax(0, 1fr); }
   .llm-model-row { grid-template-columns: minmax(0, 1fr); align-items: start; }
   .llm-model-actions { justify-content: flex-start; }
   .llm-advanced-controls { grid-template-columns: repeat(2, minmax(0, 1fr)); }

@@ -5,6 +5,7 @@ import type {
   LlmDownloadProgress,
   LlmProviderKind,
   ModelStorageStatus,
+  RuntimeInstallStatus,
 } from '../types'
 
 function assertDesktopApp(): void {
@@ -77,6 +78,19 @@ export async function getModelStorageStatus(directory: string): Promise<ModelSto
   return invoke<ModelStorageStatus>('get_model_storage_status', { directory })
 }
 
+export async function getLlmRuntimeStatus(
+  provider: LlmProviderKind,
+  endpoint: string,
+): Promise<RuntimeInstallStatus> {
+  assertDesktopApp()
+  return invoke<RuntimeInstallStatus>('get_llm_runtime_status', { provider, endpoint })
+}
+
+export async function installLlmRuntime(provider: LlmProviderKind): Promise<RuntimeInstallStatus> {
+  assertDesktopApp()
+  return invoke<RuntimeInstallStatus>('install_llm_runtime', { provider })
+}
+
 export async function chooseModelDirectory(): Promise<string | null> {
   assertDesktopApp()
   const selected = await open({
@@ -92,3 +106,5 @@ export type LlmProgressPayload = {
   model: string
   progress: LlmDownloadProgress['progress']
 }
+
+export type { RuntimeInstallProgress, RuntimeInstallStatus } from '../types'
