@@ -301,6 +301,51 @@ pub fn run() {
                   ON thoughts(session_id);
               "#,
                         kind: tauri_plugin_sql::MigrationKind::Up,
+                    }, tauri_plugin_sql::Migration {
+                        version: 5,
+                        description: "add clarification options and project tasks",
+                        sql: r#"
+                ALTER TABLE thoughts ADD COLUMN clarification_summary TEXT;
+                ALTER TABLE thoughts ADD COLUMN clarification_options TEXT NOT NULL DEFAULT '[]';
+                ALTER TABLE thoughts ADD COLUMN clarification_cancelled INTEGER NOT NULL DEFAULT 0;
+
+                CREATE TABLE tasks (
+                  id INTEGER PRIMARY KEY AUTOINCREMENT,
+                  project_id INTEGER REFERENCES projects(id) ON DELETE SET NULL,
+                  title TEXT NOT NULL,
+                  description TEXT NOT NULL DEFAULT '',
+                  prompt TEXT NOT NULL DEFAULT '',
+                  status TEXT NOT NULL DEFAULT 'open',
+                  source_thought_id INTEGER REFERENCES thoughts(id) ON DELETE SET NULL,
+                  source_session_id INTEGER REFERENCES sessions(id) ON DELETE SET NULL,
+                  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+                  updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+                );
+                CREATE INDEX idx_tasks_project_updated
+                  ON tasks(project_id, updated_at DESC);
+
+                CREATE TABLE task_history (
+                  id INTEGER PRIMARY KEY AUTOINCREMENT,
+                  task_id INTEGER NOT NULL,
+                  action TEXT NOT NULL,
+                  details TEXT NOT NULL DEFAULT '',
+                  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+                  FOREIGN KEY (task_id) REFERENCES tasks(id) ON DELETE CASCADE
+                );
+                CREATE INDEX idx_task_history_task
+                  ON task_history(task_id, created_at DESC);
+
+                CREATE TABLE task_thought_links (
+                  task_id INTEGER NOT NULL,
+                  thought_id INTEGER NOT NULL,
+                  relation TEXT NOT NULL DEFAULT 'merged',
+                  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+                  PRIMARY KEY (task_id, thought_id),
+                  FOREIGN KEY (task_id) REFERENCES tasks(id) ON DELETE CASCADE,
+                  FOREIGN KEY (thought_id) REFERENCES thoughts(id) ON DELETE CASCADE
+                );
+              "#,
+                        kind: tauri_plugin_sql::MigrationKind::Up,
                     }],
                 )
                 .build(),

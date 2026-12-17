@@ -8,6 +8,13 @@ import {
   listSessionTranscript,
   listThoughtRecords,
   updateThoughtCorrection,
+  cancelThoughtClarification,
+  createProjectTask,
+  deleteProjectTask,
+  listProjectTasks,
+  listTaskHistory,
+  mergeThoughtIntoTask,
+  updateProjectTask,
 } from '../database/client'
 import { cancelThoughtGeneration, processThought } from '../commands/thought'
 import { useInterfaceLanguage, useTranslate } from '../i18n'
@@ -16,6 +23,8 @@ import type {
   ProjectRecord,
   SessionRecord,
   SessionTranscriptSegment,
+  ProjectTask,
+  TaskHistoryEntry,
   ThoughtGenerationResult,
   ThoughtRecord,
 } from '../types'
@@ -25,6 +34,9 @@ interface ThoughtsPageProps {
   settings: AppSettings
   settingsLoaded: boolean
   isDesktopApp: boolean
+  voiceTranscript: string
+  onStartVoiceAnswer: () => Promise<void>
+  onStopVoiceAnswer: () => Promise<void>
 }
 
 type ProcessingState = 'idle' | 'preparing' | 'generating' | 'cancelling'
@@ -34,6 +46,9 @@ export function ThoughtsPage({
   settings,
   settingsLoaded,
   isDesktopApp,
+  voiceTranscript,
+  onStartVoiceAnswer,
+  onStopVoiceAnswer,
 }: ThoughtsPageProps) {
   const t = useTranslate()
   const language = useInterfaceLanguage()
@@ -50,6 +65,11 @@ export function ThoughtsPage({
   const [isLoading, setIsLoading] = useState(isDesktopApp)
   const [isSaving, setIsSaving] = useState(false)
   const [copied, setCopied] = useState(false)
+  const [voiceRecording, setVoiceRecording] = useState(false)
+  const [tasks, setTasks] = useState<ProjectTask[]>([])
+  const [taskHistory, setTaskHistory] = useState<TaskHistoryEntry[]>([])
+  const [selectedTaskId, setSelectedTaskId] = useState<number | null>(null)
+  const [taskDraft, setTaskDraft] = useState({ title: '', description: '', prompt: '' })
   const [notice, setNotice] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
   const cancellationId = useRef<string | null>(null)
@@ -78,12 +98,18 @@ export function ThoughtsPage({
   useEffect(() => {
     if (!isDesktopApp) return
     let active = true
-    void Promise.all([listProjects(), listSessions(), listThoughtRecords()])
-      .then(([nextProjects, nextSessions, nextHistory]) => {
+    void Promise.all([
+      listProjects(),
+      listSessions(),
+      listThoughtRecords(),
+      listProjectTasks(activeProjectId),
+    ])
+      .then(([nextProjects, nextSessions, nextHistory, nextTasks]) => {
         if (!active) return
         setProjects(nextProjects)
         setSessions(nextSessions)
         setHistory(nextHistory)
+        setTasks(nextTasks)
       })
       .catch((reason: unknown) => {
         if (active) setError(errorMessage(reason))
@@ -92,7 +118,7 @@ export function ThoughtsPage({
         if (active) setIsLoading(false)
       })
     return () => { active = false }
-  }, [isDesktopApp])
+  }, [activeProjectId, isDesktopApp])
 
   const recentTasks = useMemo(
     () => history
@@ -160,6 +186,7 @@ export function ThoughtsPage({
         activeProject?.id ?? null,
         activeProject?.repository_path ?? null,
         recentTasks,
+        [],
       )
       setResult(generated)
       setPromptDraft(generated.generatedPrompt)
@@ -219,6 +246,8 @@ export function ThoughtsPage({
         constraints: parseStringList(record.constraints),
         clarificationNeeded: record.status === 'clarification_needed',
         clarificationQuestion: record.clarification_question,
+        clarificationSummary: record.clarification_summary,
+        clarificationOptions: parseStringList(record.clarification_options),
         generatedPrompt: record.generated_prompt,
       }
     } catch (reason) {
@@ -244,6 +273,112 @@ export function ThoughtsPage({
       setHistory(nextHistory)
       setSelectedRecord(nextHistory.find((record) => record.id === selectedRecord.id) ?? null)
       setNotice(t('Your correction was saved separately from the generated prompt.'))
+    } catch (reason) {
+      setError(errorMessage(reason))
+    } finally {
+      setIsSaving(false)
+    }
+  }
+
+  const createTaskFromThought = async () => {
+    if (!selectedRecord) return
+    const title = result?.intent.trim() || selectedRecord.cleaned_thought.trim()
+    setIsSaving(true)
+    setError(null)
+    try {
+      await createProjectTask(
+        title || t('Untitled task'),
+        result?.requirements.join('\n') ?? '',
+        promptDraft.trim(),
+        selectedRecord.project_id ?? activeProject?.id ?? null,
+        selectedRecord.id,
+        selectedRecord.session_id,
+      )
+      setTasks(await listProjectTasks(activeProject?.id ?? null))
+      setNotice(t('Task created in the active project.'))
+    } catch (reason) {
+      setError(errorMessage(reason))
+    } finally {
+      setIsSaving(false)
+    }
+  }
+
+  const openTask = async (task: ProjectTask) => {
+    setSelectedTaskId(task.id)
+    setTaskDraft({
+      title: task.title,
+      description: task.description,
+      prompt: task.prompt,
+    })
+    setTaskHistory(await listTaskHistory(task.id))
+  }
+
+  const saveTask = async () => {
+    if (selectedTaskId === null) return
+    const task = tasks.find((item) => item.id === selectedTaskId)
+    if (!task) return
+    setIsSaving(true)
+    setError(null)
+    try {
+      await updateProjectTask(
+        task.id,
+        {
+          title: taskDraft.title,
+          description: taskDraft.description,
+          prompt: taskDraft.prompt,
+          status: task.status,
+          project_id: task.project_id,
+        },
+        'Edited title, description, or prompt',
+      )
+      setTasks(await listProjectTasks(activeProject?.id ?? null))
+      setTaskHistory(await listTaskHistory(task.id))
+      setNotice(t('Task changes saved.'))
+    } catch (reason) {
+      setError(errorMessage(reason))
+    } finally {
+      setIsSaving(false)
+    }
+  }
+
+  const deleteTask = async () => {
+    if (selectedTaskId === null) return
+    if (!window.confirm(t('Delete this task and its history?'))) return
+    setIsSaving(true)
+    setError(null)
+    try {
+      await deleteProjectTask(selectedTaskId)
+      setTasks(await listProjectTasks(activeProject?.id ?? null))
+      setSelectedTaskId(null)
+      setTaskHistory([])
+      setTaskDraft({ title: '', description: '', prompt: '' })
+    } catch (reason) {
+      setError(errorMessage(reason))
+    } finally {
+      setIsSaving(false)
+    }
+  }
+
+  const moveTask = async (projectId: number | null) => {
+    if (selectedTaskId === null) return
+    const task = tasks.find((item) => item.id === selectedTaskId)
+    if (!task) return
+    await updateProjectTask(
+      task.id,
+      { ...task, project_id: projectId },
+      projectId === null ? 'Moved to no project' : `Moved to project ${projectId}`,
+    )
+    setTasks(await listProjectTasks(activeProject?.id ?? null))
+  }
+
+  const mergeSelectedThought = async (taskId: number) => {
+    if (!selectedRecord) return
+    setIsSaving(true)
+    setError(null)
+    try {
+      await mergeThoughtIntoTask(taskId, selectedRecord.id)
+      setTaskHistory(await listTaskHistory(taskId))
+      setNotice(t('Current thought linked to this task.'))
     } catch (reason) {
       setError(errorMessage(reason))
     } finally {
@@ -281,20 +416,73 @@ export function ThoughtsPage({
     }
   }
 
-  const saveClarification = async () => {
-    if (!selectedRecord || !result?.clarificationQuestion || !clarificationAnswer.trim()) return
+  const toggleVoiceClarification = async () => {
+    if (voiceRecording) {
+      await onStopVoiceAnswer()
+      setVoiceRecording(false)
+      if (voiceTranscript.trim()) {
+        setClarificationAnswer(voiceTranscript.trim())
+      }
+    } else {
+      setClarificationAnswer('')
+      setVoiceRecording(true)
+      await onStartVoiceAnswer()
+    }
+  }
+
+  const answerClarification = async (answer: string) => {
+    if (!selectedRecord || !result?.clarificationQuestion) return
+    const cleanedAnswer = answer.trim()
+    if (!cleanedAnswer) return
     setIsSaving(true)
     setError(null)
+    setNotice(null)
     try {
       await appendThoughtClarification(
         selectedRecord.id,
         result.clarificationQuestion,
-        clarificationAnswer.trim(),
+        cleanedAnswer,
       )
-      setClarificationAnswer('')
-      const nextHistory = await refreshHistory()
-      setSelectedRecord(nextHistory.find((record) => record.id === selectedRecord.id) ?? null)
-      setNotice(t('Clarification saved in this thought’s history.'))
+      const clarificationHistory = [
+        `Question: ${result.clarificationQuestion}`,
+        `Answer: ${cleanedAnswer}`,
+      ]
+      const combinedInput = `${selectedRecord.original_transcript}\n\nClarifications:\n${clarificationHistory.join('\n')}`
+      const generated = await processThought(
+        combinedInput,
+        window.crypto.randomUUID(),
+        settings,
+        activeProject?.id ?? null,
+        activeProject?.repository_path ?? null,
+        recentTasks,
+        clarificationHistory,
+      )
+      setResult(generated)
+      setPromptDraft(generated.generatedPrompt)
+      await createThoughtRecord(
+        selectedRecord.original_transcript,
+        generated,
+        activeRecordProjectId(selectedRecord, activeProject),
+        selectedRecord.session_id,
+      )
+      await refreshHistory()
+      setNotice(t('Clarification answer applied. The prompt preview was rebuilt.'))
+    } catch (reason) {
+      setError(errorMessage(reason))
+    } finally {
+      setIsSaving(false)
+    }
+  }
+
+  const cancelClarification = async () => {
+    if (!selectedRecord) return
+    setIsSaving(true)
+    setError(null)
+    try {
+      await cancelThoughtClarification(selectedRecord.id)
+      await refreshHistory()
+      setSelectedRecord({ ...selectedRecord, clarification_cancelled: 1 })
+      setNotice(t('Clarification cancelled.'))
     } catch (reason) {
       setError(errorMessage(reason))
     } finally {
@@ -444,10 +632,24 @@ export function ThoughtsPage({
 
               {result.clarificationNeeded ? (
                 <div className="thought-clarification-panel">
-                  <h3>{t('One detail is still unclear')}</h3>
+                  <h3>{t(result.clarificationSummary ?? 'One detail is still unclear')}</h3>
                   <p>{result.clarificationQuestion}</p>
                   {selectedRecord ? (
                     <>
+                      {result.clarificationOptions.length > 0 ? (
+                        <div className="thought-clarification-options">
+                          {result.clarificationOptions.map((option) => (
+                            <button
+                              type="button"
+                              key={option}
+                              disabled={isSaving}
+                              onClick={() => void answerClarification(option)}
+                            >
+                              {option}
+                            </button>
+                          ))}
+                        </div>
+                      ) : null}
                       <label>
                         <span>{t('Record an answer for this clarification')}</span>
                         <textarea
@@ -456,14 +658,32 @@ export function ThoughtsPage({
                           onChange={(event) => setClarificationAnswer(event.currentTarget.value)}
                         />
                       </label>
-                      <button
-                        type="button"
-                        className="refresh-devices-button"
-                        disabled={isSaving || !clarificationAnswer.trim()}
-                        onClick={() => void saveClarification()}
-                      >
-                        {t('Save answer')}
-                      </button>
+                      <div className="thought-clarification-actions">
+                        <button
+                          type="button"
+                          className="retry-button"
+                          disabled={isSaving || !clarificationAnswer.trim()}
+                          onClick={() => void answerClarification(clarificationAnswer)}
+                        >
+                          {t('Use my answer')}
+                        </button>
+                        <button
+                          type="button"
+                          className={`refresh-devices-button${voiceRecording ? ' is-recording' : ''}`}
+                          disabled={isSaving}
+                          onClick={() => void toggleVoiceClarification()}
+                        >
+                          {t(voiceRecording ? 'Stop voice answer' : 'Record voice answer')}
+                        </button>
+                        <button
+                          type="button"
+                          className="refresh-devices-button"
+                          disabled={isSaving}
+                          onClick={() => void cancelClarification()}
+                        >
+                          {t('Cancel clarification')}
+                        </button>
+                      </div>
                       <ClarificationHistory record={selectedRecord} t={t} />
                     </>
                   ) : null}
@@ -489,6 +709,14 @@ export function ThoughtsPage({
                     </button>
                     <button type="button" className="refresh-devices-button" disabled={!promptDraft.trim()} onClick={() => void copyPrompt()}>
                       {copied ? t('Copied') : t('Copy prompt')}
+                    </button>
+                    <button
+                      type="button"
+                      className="refresh-devices-button"
+                      disabled={!selectedRecord || isSaving || !promptDraft.trim()}
+                      onClick={() => void createTaskFromThought()}
+                    >
+                      {t('Create task')}
                     </button>
                     {selectedRecord?.user_corrections ? (
                       <button
@@ -529,6 +757,60 @@ export function ThoughtsPage({
               ))}
             </ol>
           )}
+          <section className="thought-task-list">
+            <header><span className="thought-step">{t('PROJECT TASKS')}</span><h3>{t('Tasks')}</h3></header>
+            {tasks.length === 0 ? (
+              <p className="thought-history-empty">{t('Create a task from a ready prompt.')}</p>
+            ) : (
+              <ol>
+                {tasks.map((task) => (
+                  <li key={task.id}>
+                    <button type="button" onClick={() => void openTask(task)}>
+                      <strong>{task.title}</strong>
+                      <small>{t(task.status)}</small>
+                    </button>
+                  </li>
+                ))}
+              </ol>
+            )}
+            {selectedTaskId !== null ? (
+              <div className="thought-task-editor">
+                <label><span>{t('Task title')}</span><input value={taskDraft.title} onChange={(event) => setTaskDraft({ ...taskDraft, title: event.currentTarget.value })} /></label>
+                <label><span>{t('Description')}</span><textarea rows={3} value={taskDraft.description} onChange={(event) => setTaskDraft({ ...taskDraft, description: event.currentTarget.value })} /></label>
+                <label><span>{t('Prompt')}</span><textarea rows={5} value={taskDraft.prompt} onChange={(event) => setTaskDraft({ ...taskDraft, prompt: event.currentTarget.value })} /></label>
+                <label><span>{t('Move to project')}</span>
+                  <select
+                    value={tasks.find((task) => task.id === selectedTaskId)?.project_id ?? ''}
+                    onChange={(event) => void moveTask(event.currentTarget.value ? Number(event.currentTarget.value) : null)}
+                  >
+                    <option value="">{t('No project')}</option>
+                    {projects.map((project) => <option key={project.id} value={project.id}>{project.name}</option>)}
+                  </select>
+                </label>
+                <div className="thought-task-actions">
+                  <button type="button" className="retry-button" disabled={isSaving} onClick={() => void saveTask()}>{t('Save task')}</button>
+                  <button type="button" className="refresh-devices-button" disabled={isSaving} onClick={() => void deleteTask()}>{t('Delete task')}</button>
+                  {selectedRecord ? (
+                    <button
+                      type="button"
+                      className="refresh-devices-button"
+                      disabled={isSaving}
+                      onClick={() => void mergeSelectedThought(selectedTaskId)}
+                    >
+                      {t('Merge current thought')}
+                    </button>
+                  ) : null}
+                </div>
+                {taskHistory.length > 0 ? (
+                  <ol className="thought-task-history">
+                    {taskHistory.map((entry) => (
+                      <li key={entry.id}><strong>{t(entry.action)}</strong><small>{entry.details}</small></li>
+                    ))}
+                  </ol>
+                ) : null}
+              </div>
+            ) : null}
+          </section>
         </aside>
       </div>
     </div>
@@ -591,6 +873,13 @@ function formatHistoryDate(value: string, language: 'en' | 'ru'): string {
       dateStyle: 'short',
       timeStyle: 'short',
     })
+}
+
+function activeRecordProjectId(
+  record: ThoughtRecord,
+  activeProject: ProjectRecord | null,
+): number | null {
+  return record.project_id ?? activeProject?.id ?? null
 }
 
 function errorMessage(reason: unknown): string {

@@ -266,6 +266,12 @@ function App() {
                 settings={appSettings}
                 settingsLoaded={settingsLoaded}
                 isDesktopApp={isDesktopApp}
+                voiceTranscript={asr.transcripts
+                  .filter((segment) => segment.isFinal)
+                  .map((segment) => segment.text)
+                  .join('\n')}
+                onStartVoiceAnswer={startRecording}
+                onStopVoiceAnswer={stopRecording}
               />
             ) : null}
             {page === 'projects' ? (

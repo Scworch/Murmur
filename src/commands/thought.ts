@@ -14,6 +14,7 @@ export async function processThought(
   projectId: number | null,
   repositoryPath: string | null,
   recentTasks: string[],
+  clarificationHistory: string[] = [],
 ): Promise<ThoughtGenerationResult> {
   if (!isTauri()) {
     throw new Error('Thought processing is available only in the Murmur desktop app.')
@@ -41,6 +42,7 @@ export async function processThought(
     projectId,
     repositoryPath,
     recentTasks,
+    clarificationHistory,
     options,
   })
 }

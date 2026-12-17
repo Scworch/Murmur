@@ -1,6 +1,6 @@
 import { invoke, isTauri } from '@tauri-apps/api/core'
 import Database from '@tauri-apps/plugin-sql'
-import type { ProjectRecord, ProjectTerm, ThoughtGenerationResult, ThoughtRecord } from '../types'
+import type { ProjectRecord, ProjectTask, ProjectTerm, TaskHistoryEntry, ThoughtGenerationResult, ThoughtRecord } from '../types'
 
 let database: Database | null = null
 
@@ -198,7 +198,7 @@ export async function createThoughtRecord(
   const db = await initializeDatabase()
   const status = result.clarificationNeeded ? 'clarification_needed' : 'ready'
   const saved = await db.execute(
-    'INSERT INTO thoughts (original_transcript, cleaned_thought, intent, requirements, constraints, generated_prompt, clarification_question, status, project_id, session_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+    'INSERT INTO thoughts (original_transcript, cleaned_thought, intent, requirements, constraints, generated_prompt, clarification_question, clarification_summary, clarification_options, status, project_id, session_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
     [
       originalTranscript,
       result.cleanedThought,
@@ -207,6 +207,8 @@ export async function createThoughtRecord(
       JSON.stringify(result.constraints),
       result.generatedPrompt,
       result.clarificationQuestion,
+      result.clarificationSummary,
+      JSON.stringify(result.clarificationOptions),
       status,
       projectId,
       sessionId,
@@ -255,6 +257,102 @@ export async function appendThoughtClarification(
   await db.execute(
     'UPDATE thoughts SET clarification_history = ?, updated_at = datetime(?) WHERE id = ?',
     [JSON.stringify(history), new Date().toISOString(), thoughtId],
+  )
+}
+
+export async function cancelThoughtClarification(thoughtId: number): Promise<void> {
+  const db = await initializeDatabase()
+  await db.execute(
+    'UPDATE thoughts SET clarification_cancelled = 1, status = ?, updated_at = ? WHERE id = ?',
+    ['cancelled', new Date().toISOString(), thoughtId],
+  )
+}
+
+export async function listProjectTasks(projectId: number | null): Promise<ProjectTask[]> {
+  const db = await initializeDatabase()
+  if (projectId === null) {
+    return db.select<ProjectTask[]>(
+      'SELECT tasks.*, projects.name AS project_name FROM tasks LEFT JOIN projects ON projects.id = tasks.project_id ORDER BY tasks.updated_at DESC',
+    )
+  }
+  return db.select<ProjectTask[]>(
+    'SELECT tasks.*, projects.name AS project_name FROM tasks LEFT JOIN projects ON projects.id = tasks.project_id WHERE tasks.project_id = ? ORDER BY tasks.updated_at DESC',
+    [projectId],
+  )
+}
+
+export async function createProjectTask(
+  title: string,
+  description: string,
+  prompt: string,
+  projectId: number | null,
+  sourceThoughtId: number | null,
+  sourceSessionId: number | null,
+): Promise<number> {
+  const db = await initializeDatabase()
+  const result = await db.execute(
+    'INSERT INTO tasks (title, description, prompt, project_id, source_thought_id, source_session_id) VALUES (?, ?, ?, ?, ?, ?)',
+    [title.trim(), description.trim(), prompt.trim(), projectId, sourceThoughtId, sourceSessionId],
+  )
+  const taskId = Number(result.lastInsertId)
+  await recordTaskHistory(taskId, 'created', title.trim())
+  if (sourceThoughtId !== null) {
+    await db.execute(
+      'INSERT OR IGNORE INTO task_thought_links (task_id, thought_id, relation) VALUES (?, ?, ?)',
+      [taskId, sourceThoughtId, 'source'],
+    )
+  }
+  return taskId
+}
+
+export async function updateProjectTask(
+  taskId: number,
+  updates: Pick<ProjectTask, 'title' | 'description' | 'prompt' | 'status' | 'project_id'>,
+  changeDetail: string,
+): Promise<void> {
+  const db = await initializeDatabase()
+  await db.execute(
+    'UPDATE tasks SET title = ?, description = ?, prompt = ?, status = ?, project_id = ?, updated_at = ? WHERE id = ?',
+    [
+      updates.title.trim(),
+      updates.description.trim(),
+      updates.prompt.trim(),
+      updates.status,
+      updates.project_id,
+      new Date().toISOString(),
+      taskId,
+    ],
+  )
+  await recordTaskHistory(taskId, 'updated', changeDetail)
+}
+
+export async function deleteProjectTask(taskId: number): Promise<void> {
+  const db = await initializeDatabase()
+  await db.execute('DELETE FROM tasks WHERE id = ?', [taskId])
+}
+
+export async function mergeThoughtIntoTask(taskId: number, thoughtId: number): Promise<void> {
+  const db = await initializeDatabase()
+  await db.execute(
+    'INSERT OR REPLACE INTO task_thought_links (task_id, thought_id, relation) VALUES (?, ?, ?)',
+    [taskId, thoughtId, 'merged'],
+  )
+  await recordTaskHistory(taskId, 'merged_thought', `Thought ${thoughtId}`)
+}
+
+export async function listTaskHistory(taskId: number): Promise<TaskHistoryEntry[]> {
+  const db = await initializeDatabase()
+  return db.select<TaskHistoryEntry[]>(
+    'SELECT * FROM task_history WHERE task_id = ? ORDER BY created_at DESC, id DESC',
+    [taskId],
+  )
+}
+
+async function recordTaskHistory(taskId: number, action: string, details: string): Promise<void> {
+  const db = await initializeDatabase()
+  await db.execute(
+    'INSERT INTO task_history (task_id, action, details) VALUES (?, ?, ?)',
+    [taskId, action, details],
   )
 }
 

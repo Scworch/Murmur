@@ -286,6 +286,8 @@ export interface ThoughtGenerationResult {
   constraints: string[]
   clarificationNeeded: boolean
   clarificationQuestion: string | null
+  clarificationSummary: string | null
+  clarificationOptions: string[]
   generatedPrompt: string
 }
 
@@ -303,7 +305,32 @@ export interface ThoughtRecord {
   user_corrections: string
   clarification_history: string
   clarification_question: string | null
+  clarification_summary: string | null
+  clarification_options: string
+  clarification_cancelled: number
   status: 'ready' | 'clarification_needed'
   created_at: string
   updated_at: string
+}
+
+export interface ProjectTask {
+  id: number
+  project_id: number | null
+  project_name: string | null
+  title: string
+  description: string
+  prompt: string
+  status: 'open' | 'in_progress' | 'done' | 'cancelled'
+  source_thought_id: number | null
+  source_session_id: number | null
+  created_at: string
+  updated_at: string
+}
+
+export interface TaskHistoryEntry {
+  id: number
+  task_id: number
+  action: string
+  details: string
+  created_at: string
 }
