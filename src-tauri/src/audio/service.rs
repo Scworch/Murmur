@@ -4,6 +4,8 @@ use super::{
 };
 use crate::asr::AsrService;
 use crate::audio::{devices, processing::AudioProcessor};
+#[cfg(windows)]
+use cpal::BufferSize;
 use cpal::{
     Device, DeviceId, SampleFormat, SizedSample, StreamConfig,
     traits::{DeviceTrait, HostTrait, StreamTrait},
@@ -191,13 +193,17 @@ fn capture_supervisor(
         .max(2048);
     let queue = Arc::new(ArrayQueue::new(queue_capacity));
     let dropped_samples = Arc::new(AtomicU64::new(0));
+    let buffer_discontinuities = Arc::new(AtomicU64::new(0));
     let (stream_error_tx, stream_error_rx) = mpsc::sync_channel(1);
+    let (stream_warning_tx, stream_warning_rx) = mpsc::sync_channel(4);
     let stream = match build_stream(
         &device,
         config.clone(),
         sample_format,
         queue.clone(),
         Arc::clone(&dropped_samples),
+        Arc::clone(&buffer_discontinuities),
+        stream_warning_tx,
         stream_error_tx,
     ) {
         Ok(stream) => stream,
@@ -225,6 +231,7 @@ fn capture_supervisor(
     let worker_asr = asr.clone();
     let worker_queue = Arc::clone(&queue);
     let worker_dropped_samples = Arc::clone(&dropped_samples);
+    let worker_buffer_discontinuities = Arc::clone(&buffer_discontinuities);
     let settings_for_worker = settings.clone();
     let processing_worker = match thread::Builder::new()
         .name("murmur-audio-processor".to_string())
@@ -233,6 +240,7 @@ fn capture_supervisor(
                 worker_app,
                 worker_queue,
                 worker_dropped_samples,
+                worker_buffer_discontinuities,
                 worker_stop,
                 worker_asr,
                 settings_for_worker,
@@ -288,6 +296,9 @@ fn capture_supervisor(
         if let Ok(error) = stream_error_rx.try_recv() {
             terminal_error = Some(format!("Microphone stream failed: {error}"));
             break;
+        }
+        while let Ok(warning) = stream_warning_rx.try_recv() {
+            log::warn!("Recoverable microphone stream warning: {warning}");
         }
         match processing_error_rx.try_recv() {
             Ok(error) => {
@@ -357,7 +368,12 @@ fn open_capture(
         .default_input_config()
         .map_err(|error| format!("Could not read microphone configuration: {error}"))?;
     let sample_format = supported_config.sample_format();
-    let config = supported_config.config();
+    let mut config = supported_config.config();
+    #[cfg(windows)]
+    {
+        // Keep WASAPI's ring buffer tolerant of brief scheduling delays.
+        config.buffer_size = BufferSize::Fixed((config.sample_rate / 10).max(1));
+    }
     if config.channels == 0 || config.sample_rate == 0 {
         return Err("The microphone reported an invalid input format.".to_string());
     }
@@ -376,55 +392,121 @@ fn build_stream(
     sample_format: SampleFormat,
     queue: Arc<ArrayQueue<f32>>,
     dropped_samples: Arc<AtomicU64>,
+    buffer_discontinuities: Arc<AtomicU64>,
+    warning_tx: SyncSender<String>,
     error_tx: SyncSender<String>,
 ) -> Result<cpal::Stream, String> {
     match sample_format {
-        SampleFormat::F32 => {
-            build_typed_stream::<f32>(device, config, queue, dropped_samples, error_tx)
-        }
-        SampleFormat::F64 => {
-            build_typed_stream::<f64>(device, config, queue, dropped_samples, error_tx)
-        }
-        SampleFormat::I8 => {
-            build_typed_stream::<i8>(device, config, queue, dropped_samples, error_tx)
-        }
-        SampleFormat::I16 => {
-            build_typed_stream::<i16>(device, config, queue, dropped_samples, error_tx)
-        }
+        SampleFormat::F32 => build_typed_stream::<f32>(
+            device,
+            config,
+            queue,
+            dropped_samples,
+            buffer_discontinuities,
+            warning_tx,
+            error_tx,
+        ),
+        SampleFormat::F64 => build_typed_stream::<f64>(
+            device,
+            config,
+            queue,
+            dropped_samples,
+            buffer_discontinuities,
+            warning_tx,
+            error_tx,
+        ),
+        SampleFormat::I8 => build_typed_stream::<i8>(
+            device,
+            config,
+            queue,
+            dropped_samples,
+            buffer_discontinuities,
+            warning_tx,
+            error_tx,
+        ),
+        SampleFormat::I16 => build_typed_stream::<i16>(
+            device,
+            config,
+            queue,
+            dropped_samples,
+            buffer_discontinuities,
+            warning_tx,
+            error_tx,
+        ),
         SampleFormat::I24 => build_24bit_stream(
             device,
             config,
             SampleFormat::I24,
             queue,
             dropped_samples,
+            buffer_discontinuities,
+            warning_tx,
             error_tx,
         ),
-        SampleFormat::I32 => {
-            build_typed_stream::<i32>(device, config, queue, dropped_samples, error_tx)
-        }
-        SampleFormat::I64 => {
-            build_typed_stream::<i64>(device, config, queue, dropped_samples, error_tx)
-        }
-        SampleFormat::U8 => {
-            build_typed_stream::<u8>(device, config, queue, dropped_samples, error_tx)
-        }
-        SampleFormat::U16 => {
-            build_typed_stream::<u16>(device, config, queue, dropped_samples, error_tx)
-        }
+        SampleFormat::I32 => build_typed_stream::<i32>(
+            device,
+            config,
+            queue,
+            dropped_samples,
+            buffer_discontinuities,
+            warning_tx,
+            error_tx,
+        ),
+        SampleFormat::I64 => build_typed_stream::<i64>(
+            device,
+            config,
+            queue,
+            dropped_samples,
+            buffer_discontinuities,
+            warning_tx,
+            error_tx,
+        ),
+        SampleFormat::U8 => build_typed_stream::<u8>(
+            device,
+            config,
+            queue,
+            dropped_samples,
+            buffer_discontinuities,
+            warning_tx,
+            error_tx,
+        ),
+        SampleFormat::U16 => build_typed_stream::<u16>(
+            device,
+            config,
+            queue,
+            dropped_samples,
+            buffer_discontinuities,
+            warning_tx,
+            error_tx,
+        ),
         SampleFormat::U24 => build_24bit_stream(
             device,
             config,
             SampleFormat::U24,
             queue,
             dropped_samples,
+            buffer_discontinuities,
+            warning_tx,
             error_tx,
         ),
-        SampleFormat::U32 => {
-            build_typed_stream::<u32>(device, config, queue, dropped_samples, error_tx)
-        }
-        SampleFormat::U64 => {
-            build_typed_stream::<u64>(device, config, queue, dropped_samples, error_tx)
-        }
+        SampleFormat::U32 => build_typed_stream::<u32>(
+            device,
+            config,
+            queue,
+            dropped_samples,
+            buffer_discontinuities,
+            warning_tx,
+            error_tx,
+        ),
+        SampleFormat::U64 => build_typed_stream::<u64>(
+            device,
+            config,
+            queue,
+            dropped_samples,
+            buffer_discontinuities,
+            warning_tx,
+            error_tx,
+        ),
         format => Err(format!("Unsupported microphone sample format: {format:?}")),
     }
 }
@@ -435,6 +517,8 @@ fn build_24bit_stream(
     format: SampleFormat,
     queue: Arc<ArrayQueue<f32>>,
     dropped_samples: Arc<AtomicU64>,
+    buffer_discontinuities: Arc<AtomicU64>,
+    warning_tx: SyncSender<String>,
     error_tx: SyncSender<String>,
 ) -> Result<cpal::Stream, String> {
     let channels = config.channels as usize;
@@ -473,7 +557,7 @@ fn build_24bit_stream(
                 }
             },
             move |error| {
-                let _ = error_tx.try_send(error.to_string());
+                handle_stream_error(error, &error_tx, &warning_tx, &buffer_discontinuities);
             },
             None,
         )
@@ -538,6 +622,8 @@ fn build_typed_stream<T: SizedSample + ToNormalizedF32>(
     config: StreamConfig,
     queue: Arc<ArrayQueue<f32>>,
     dropped_samples: Arc<AtomicU64>,
+    buffer_discontinuities: Arc<AtomicU64>,
+    warning_tx: SyncSender<String>,
     error_tx: SyncSender<String>,
 ) -> Result<cpal::Stream, String> {
     let channels = config.channels as usize;
@@ -557,17 +643,54 @@ fn build_typed_stream<T: SizedSample + ToNormalizedF32>(
                 }
             },
             move |error| {
-                let _ = error_tx.try_send(error.to_string());
+                handle_stream_error(error, &error_tx, &warning_tx, &buffer_discontinuities);
             },
             None,
         )
         .map_err(|error| error.to_string())
 }
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum StreamErrorClass {
+    Discontinuity,
+    Recoverable,
+    Fatal,
+}
+
+fn classify_stream_error(error: &cpal::Error) -> StreamErrorClass {
+    match error.kind() {
+        cpal::ErrorKind::Xrun => StreamErrorClass::Discontinuity,
+        cpal::ErrorKind::DeviceChanged | cpal::ErrorKind::RealtimeDenied => {
+            StreamErrorClass::Recoverable
+        }
+        _ => StreamErrorClass::Fatal,
+    }
+}
+
+fn handle_stream_error(
+    error: cpal::Error,
+    error_tx: &SyncSender<String>,
+    warning_tx: &SyncSender<String>,
+    buffer_discontinuities: &AtomicU64,
+) {
+    match classify_stream_error(&error) {
+        StreamErrorClass::Discontinuity => {
+            buffer_discontinuities.fetch_add(1, Ordering::Relaxed);
+        }
+        StreamErrorClass::Recoverable => {
+            let _ = warning_tx.try_send(error.to_string());
+        }
+        StreamErrorClass::Fatal => {
+            let _ = error_tx.try_send(error.to_string());
+        }
+    }
+}
+
 fn process_audio(
     app: AppHandle,
     queue: Arc<ArrayQueue<f32>>,
     dropped_samples: Arc<AtomicU64>,
+    buffer_discontinuities: Arc<AtomicU64>,
     stop: Arc<AtomicBool>,
     asr: AsrService,
     settings: AudioSettings,
@@ -592,6 +715,7 @@ fn process_audio(
                 sample,
                 queue_latency_ms,
                 dropped_samples.load(Ordering::Relaxed),
+                buffer_discontinuities.load(Ordering::Relaxed),
             ) {
                 Ok((meter, segments)) => {
                     if let Some(meter) = meter {
@@ -640,4 +764,26 @@ fn update_status(status: &Arc<Mutex<AudioStatus>>, next: &AudioStatus) -> Result
         .map_err(|_| "Audio status lock is unavailable.".to_string())?;
     *current = next.clone();
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{StreamErrorClass, classify_stream_error};
+
+    #[test]
+    fn buffer_discontinuities_do_not_mark_the_stream_fatal() {
+        let error = cpal::Error::new(cpal::ErrorKind::Xrun);
+
+        assert_eq!(
+            classify_stream_error(&error),
+            StreamErrorClass::Discontinuity
+        );
+    }
+
+    #[test]
+    fn unavailable_devices_remain_fatal() {
+        let error = cpal::Error::new(cpal::ErrorKind::DeviceNotAvailable);
+
+        assert_eq!(classify_stream_error(&error), StreamErrorClass::Fatal);
+    }
 }

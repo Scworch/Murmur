@@ -1,6 +1,6 @@
 use serde::Serialize;
 use std::{
-    collections::HashSet,
+    collections::{HashMap, HashSet},
     sync::{
         Arc,
         atomic::{AtomicBool, Ordering},
@@ -22,7 +22,19 @@ pub struct ResourceMetrics {
     pub ram_bytes: u64,
     pub gpu_memory_bytes: Option<u64>,
     pub process_count: usize,
+    pub processes: Vec<ProcessResourceMetrics>,
     pub updated_at_unix_ms: u64,
+}
+
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProcessResourceMetrics {
+    pub pid: u32,
+    pub name: String,
+    pub cpu_percent: f32,
+    pub gpu_percent: Option<f32>,
+    pub ram_bytes: u64,
+    pub gpu_memory_bytes: Option<u64>,
 }
 
 pub struct ResourceMonitor {
@@ -69,8 +81,7 @@ fn monitor_resources(app: AppHandle, stop: Arc<AtomicBool>) {
         }
     };
     let mut last_gpu_memory_at = std::time::Instant::now() - GPU_MEMORY_INTERVAL;
-    let mut cached_gpu_memory = None;
-    let mut gpu_memory_is_available = false;
+    let mut cached_gpu_memory: Option<HashMap<u32, u64>> = None;
     let mut previous_children = HashSet::new();
 
     while !stop.load(Ordering::Acquire) {
@@ -80,21 +91,22 @@ fn monitor_resources(app: AppHandle, stop: Arc<AtomicBool>) {
             .iter()
             .filter_map(|pid| u32::try_from(pid.as_u32()).ok())
             .collect();
+        let cpu_count = system.cpus().len().max(1) as f32;
         let cpu_percent = process_tree
             .iter()
             .filter_map(|pid| system.process(*pid))
             .map(|process| process.cpu_usage())
             .sum::<f32>()
-            / system.cpus().len().max(1) as f32;
+            / cpu_count;
         let ram_bytes = process_tree
             .iter()
             .filter_map(|pid| system.process(*pid))
             .map(|process| process.memory())
             .sum();
 
-        let gpu_percent = match gpu_counter.as_mut() {
+        let gpu_usage_by_pid = match gpu_counter.as_mut() {
             Some(counter) => match counter.collect_for_processes(&pids) {
-                Ok(percent) => percent,
+                Ok(usage) => usage,
                 Err(error) => {
                     log::warn!("Could not read GPU utilization: {error}");
                     gpu_counter = None;
@@ -106,18 +118,47 @@ fn monitor_resources(app: AppHandle, stop: Arc<AtomicBool>) {
 
         if last_gpu_memory_at.elapsed() >= GPU_MEMORY_INTERVAL {
             match gpu_memory_for_processes(&pids) {
-                Ok(memory_bytes) => {
-                    cached_gpu_memory = memory_bytes;
-                    gpu_memory_is_available = true;
-                }
+                Ok(memory_by_pid) => cached_gpu_memory = memory_by_pid,
                 Err(error) => {
                     log::debug!("Per-process GPU memory is unavailable: {error}");
-                    gpu_memory_is_available = false;
                     cached_gpu_memory = None;
                 }
             }
             last_gpu_memory_at = std::time::Instant::now();
         }
+
+        let gpu_percent = gpu_usage_by_pid
+            .as_ref()
+            .map(|usage| usage.values().sum::<f32>().clamp(0.0, 100.0));
+        let gpu_memory_bytes = cached_gpu_memory
+            .as_ref()
+            .map(|memory_by_pid| memory_by_pid.values().copied().sum());
+        let mut processes: Vec<_> = process_tree
+            .iter()
+            .filter_map(|pid| {
+                let pid_u32 = u32::try_from(pid.as_u32()).ok()?;
+                let process = system.process(*pid)?;
+                Some(ProcessResourceMetrics {
+                    pid: pid_u32,
+                    name: process.name().to_string_lossy().into_owned(),
+                    cpu_percent: (process.cpu_usage() / cpu_count).max(0.0),
+                    gpu_percent: gpu_usage_by_pid
+                        .as_ref()
+                        .map(|usage| usage.get(&pid_u32).copied().unwrap_or(0.0)),
+                    ram_bytes: process.memory(),
+                    gpu_memory_bytes: cached_gpu_memory
+                        .as_ref()
+                        .map(|memory_by_pid| memory_by_pid.get(&pid_u32).copied().unwrap_or(0)),
+                })
+            })
+            .collect();
+        processes.sort_by(|left, right| {
+            right
+                .cpu_percent
+                .total_cmp(&left.cpu_percent)
+                .then_with(|| right.ram_bytes.cmp(&left.ram_bytes))
+                .then_with(|| left.name.cmp(&right.name))
+        });
 
         if pids != previous_children {
             previous_children.clone_from(&pids);
@@ -131,12 +172,9 @@ fn monitor_resources(app: AppHandle, stop: Arc<AtomicBool>) {
             cpu_percent: cpu_percent.max(0.0),
             gpu_percent,
             ram_bytes,
-            gpu_memory_bytes: if gpu_memory_is_available {
-                cached_gpu_memory
-            } else {
-                None
-            },
+            gpu_memory_bytes,
             process_count: process_tree.len(),
+            processes,
             updated_at_unix_ms: SystemTime::now()
                 .duration_since(UNIX_EPOCH)
                 .unwrap_or_default()
@@ -171,26 +209,23 @@ fn collect_process_tree(system: &System, root_pid: Pid) -> HashSet<Pid> {
     }
 }
 
-fn gpu_memory_for_processes(pids: &HashSet<u32>) -> Result<Option<u64>, String> {
+fn gpu_memory_for_processes(pids: &HashSet<u32>) -> Result<Option<HashMap<u32, u64>>, String> {
     let device_count = hypomnesis::device_count().map_err(|error| error.to_string())?;
     if device_count == 0 {
         return Ok(None);
     }
 
-    let mut total_bytes = 0_u64;
+    let mut memory_by_pid = HashMap::new();
     let mut found_device = false;
     let mut failures = Vec::new();
     for device_index in 0..device_count {
         match hypomnesis::gpu_processes(device_index) {
             Ok(entries) => {
                 found_device = true;
-                total_bytes = total_bytes.saturating_add(
-                    entries
-                        .iter()
-                        .filter(|entry| pids.contains(&entry.pid))
-                        .map(|entry| entry.used_bytes)
-                        .sum::<u64>(),
-                );
+                for entry in entries.iter().filter(|entry| pids.contains(&entry.pid)) {
+                    let memory = memory_by_pid.entry(entry.pid).or_insert(0_u64);
+                    *memory = memory.saturating_add(entry.used_bytes);
+                }
             }
             Err(error) => {
                 failures.push(format!("adapter {device_index}: {error}"));
@@ -204,14 +239,18 @@ fn gpu_memory_for_processes(pids: &HashSet<u32>) -> Result<Option<u64>, String> 
             failures.join("; ")
         ))
     } else if found_device {
-        Ok(Some(total_bytes))
+        Ok(Some(memory_by_pid))
     } else {
         Err("No GPU process-memory backend could read an adapter.".to_string())
     }
 }
 
 mod gpu {
-    use std::{collections::HashSet, mem::size_of, slice};
+    use std::{
+        collections::{HashMap, HashSet},
+        mem::size_of,
+        slice,
+    };
     use windows::{
         Win32::System::Performance::{
             PDH_CSTATUS_INVALID_DATA, PDH_CSTATUS_NEW_DATA, PDH_CSTATUS_VALID_DATA,
@@ -258,7 +297,10 @@ mod gpu {
             Ok(Self { query, counter })
         }
 
-        pub fn collect_for_processes(&self, pids: &HashSet<u32>) -> Result<Option<f32>, String> {
+        pub fn collect_for_processes(
+            &self,
+            pids: &HashSet<u32>,
+        ) -> Result<Option<HashMap<u32, f32>>, String> {
             let collect_status = unsafe { PdhCollectQueryData(self.query) };
             if collect_status != 0 {
                 return Err(format!(
@@ -281,7 +323,7 @@ mod gpu {
                 return Err(format!("Could not size GPU counters ({size_status:#x})."));
             }
             if item_count == 0 || buffer_bytes == 0 {
-                return Ok(Some(0.0));
+                return Ok(Some(HashMap::new()));
             }
 
             let word_count = (buffer_bytes as usize).div_ceil(size_of::<u64>());
@@ -308,7 +350,7 @@ mod gpu {
                     item_count as usize,
                 )
             };
-            let mut utilization = 0.0_f64;
+            let mut utilization_by_pid = HashMap::new();
             for item in items {
                 let name = unsafe { item.szName.to_string() }
                     .map_err(|error| format!("Invalid GPU counter instance: {error}"))?;
@@ -321,9 +363,16 @@ mod gpu {
                 {
                     continue;
                 }
-                utilization += unsafe { item.FmtValue.Anonymous.doubleValue };
+                let utilization = unsafe { item.FmtValue.Anonymous.doubleValue };
+                let process_utilization = utilization_by_pid.entry(pid).or_insert(0.0_f64);
+                *process_utilization += utilization;
             }
-            Ok(Some(utilization.clamp(0.0, 100.0) as f32))
+            Ok(Some(
+                utilization_by_pid
+                    .into_iter()
+                    .map(|(pid, utilization)| (pid, utilization.clamp(0.0, 100.0) as f32))
+                    .collect(),
+            ))
         }
     }
 
@@ -359,7 +408,11 @@ mod gpu {
                 }
                 std::thread::sleep(std::time::Duration::from_millis(100));
             }
-            let utilization = sample.expect("GPU counters should become valid after startup");
+            let utilization = sample
+                .expect("GPU counters should become valid after startup")
+                .values()
+                .sum::<f32>()
+                .clamp(0.0, 100.0);
 
             assert!((0.0..=100.0).contains(&utilization));
             println!("Current-process GPU Engine utilization: {utilization:.1}%");

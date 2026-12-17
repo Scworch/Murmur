@@ -44,7 +44,7 @@ export function SessionsPage() {
   }
 
   return (
-    <div className="page sessions-page">
+    <div className="page sessions-page" data-debug-name="Sessions page">
       <header className="page-heading">
         <div>
           <h1>Sessions</h1>
@@ -82,7 +82,7 @@ export function SessionsPage() {
         </section>
       ) : (
         state.status === 'data' ? (
-          <table className="sessions-table">
+          <table className="sessions-table" data-debug-name="Session history table">
             <caption className="sr-only">Sessions saved in the local database</caption>
             <thead>
               <tr>
@@ -100,7 +100,7 @@ export function SessionsPage() {
                   : startedAt.toLocaleString()
 
                 return (
-                  <tr key={session.id}>
+                  <tr data-debug-name="Saved session row" key={session.id}>
                     <td><strong>{session.title}</strong></td>
                     <td><span className="session-cell-label">Started</span><time dateTime={session.started_at}>{startedLabel}</time></td>
                     <td><span className="session-cell-label">Status</span><span className="session-status">{session.status}</span></td>

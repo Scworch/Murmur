@@ -7,12 +7,13 @@ import { SessionsPage } from './pages/SessionsPage'
 import { SettingsPage } from './pages/SettingsPage'
 import { ResourceStatusBar } from './components/ResourceStatusBar'
 import { initializeDatabase } from './database/client'
-import { getRuntimeStatus } from './commands/runtime'
+import { getBuildInfo, getRuntimeStatus } from './commands/runtime'
 import { DEFAULT_SETTINGS, settingsStore } from './configuration/settings'
 import { useAudioEngine } from './hooks/useAudioEngine'
 import { useAsr } from './hooks/useAsr'
 import { useResourceMetrics } from './hooks/useResourceMetrics'
-import type { LoadStatus, Page, RuntimeStatus } from './types'
+import { useElementPicker } from './hooks/useElementPicker'
+import type { BuildInfo, LoadStatus, Page, RuntimeStatus } from './types'
 
 function App() {
   const [page, setPage] = useState<Page>('home')
@@ -26,9 +27,13 @@ function App() {
   const [runtimeStatusState, setRuntimeStatusState] = useState<LoadStatus>(isDesktopApp ? 'loading' : 'unavailable')
   const [runtimeStatus, setRuntimeStatus] = useState<RuntimeStatus | null>(null)
   const [runtimeError, setRuntimeError] = useState<string | null>(null)
+  const [buildInfoStatus, setBuildInfoStatus] = useState<LoadStatus>(isDesktopApp ? 'loading' : 'unavailable')
+  const [buildInfo, setBuildInfo] = useState<BuildInfo | null>(null)
+  const [buildInfoError, setBuildInfoError] = useState<string | null>(null)
   const audio = useAudioEngine(isDesktopApp, appSettings)
   const asr = useAsr(isDesktopApp)
   const resourceMetrics = useResourceMetrics(isDesktopApp)
+  const elementPicker = useElementPicker(page)
 
   const updateSettings = useCallback((updates: Partial<typeof DEFAULT_SETTINGS>) => {
     setAppSettings((current) => ({ ...current, ...updates }))
@@ -47,6 +52,18 @@ function App() {
         if (!active) return
         setDatabaseStatus('error')
         setDatabaseError(reason instanceof Error ? reason.message : 'Unexpected SQLite initialization error.')
+      })
+
+    void getBuildInfo()
+      .then((info) => {
+        if (!active) return
+        setBuildInfo(info)
+        setBuildInfoStatus('ready')
+      })
+      .catch((reason: unknown) => {
+        if (!active) return
+        setBuildInfoStatus('error')
+        setBuildInfoError(reason instanceof Error ? reason.message : 'Unexpected build information error.')
       })
 
     void settingsStore.load()
@@ -109,8 +126,28 @@ function App() {
   }, [appSettings, isDesktopApp, settingsLoaded])
 
   return (
-    <main className="app-shell">
+    <main
+      className={`app-shell${elementPicker.active ? ' element-picker-active' : ''}`}
+      data-debug-name="Application shell"
+      onPointerMove={elementPicker.active ? elementPicker.onPointerMove : undefined}
+      onPointerLeave={elementPicker.active ? elementPicker.onPointerLeave : undefined}
+      onClickCapture={elementPicker.active ? elementPicker.onClickCapture : undefined}
+    >
       <Sidebar page={page} onNavigate={setPage} runtimeStatusState={runtimeStatusState} />
+      {elementPicker.hovered ? (
+        <div
+          className="element-picker-highlight"
+          aria-hidden="true"
+          style={{
+            top: elementPicker.hovered.bounds.top,
+            left: elementPicker.hovered.bounds.left,
+            width: elementPicker.hovered.bounds.width,
+            height: elementPicker.hovered.bounds.height,
+          }}
+        >
+          <span>{elementPicker.hovered.label}</span>
+        </div>
+      ) : null}
       <div className="workspace-shell">
         <section className="workspace">
           {page === 'home' ? (
@@ -143,6 +180,9 @@ function App() {
               runtimeStatusState={runtimeStatusState}
               runtimeStatus={runtimeStatus}
               runtimeError={runtimeError}
+              buildInfoStatus={buildInfoStatus}
+              buildInfo={buildInfo}
+              buildInfoError={buildInfoError}
               asrStatus={asr.status}
               asrStatusState={asr.statusState}
               asrCapabilities={asr.capabilities}
@@ -161,7 +201,11 @@ function App() {
             />
           ) : null}
         </section>
-        <ResourceStatusBar metrics={resourceMetrics} isDesktopApp={isDesktopApp} />
+        <ResourceStatusBar
+          metrics={resourceMetrics}
+          isDesktopApp={isDesktopApp}
+          elementPicker={elementPicker}
+        />
       </div>
     </main>
   )

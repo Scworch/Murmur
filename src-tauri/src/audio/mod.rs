@@ -77,6 +77,7 @@ pub struct AudioMeter {
     pub pipeline_latency_ms: f32,
     pub processing_ms: f32,
     pub dropped_samples: u64,
+    pub buffer_discontinuities: u64,
     pub input_sample_rate: u32,
     pub channels: u16,
     pub capture_ms: u64,

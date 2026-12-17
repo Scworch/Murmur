@@ -5,6 +5,7 @@ import type {
   AsrStatus,
   AudioDevice,
   AudioStatus,
+  BuildInfo,
   CapabilityStatus,
   LoadStatus,
   RuntimeStatus,
@@ -17,6 +18,9 @@ interface SettingsPageProps {
   runtimeStatusState: LoadStatus
   runtimeStatus: RuntimeStatus | null
   runtimeError: string | null
+  buildInfoStatus: LoadStatus
+  buildInfo: BuildInfo | null
+  buildInfoError: string | null
   asrStatus: AsrStatus
   asrStatusState: LoadStatus
   asrCapabilities: AsrCapabilities | null
@@ -70,7 +74,7 @@ function SettingRow({
   tone?: StatusTone
 }) {
   return (
-    <div className={`settings-row tone-${tone}`}>
+    <div className={`settings-row tone-${tone}`} data-debug-name={`${label} setting row`}>
       <dt>{label}</dt>
       <dd>
         <strong>{value}</strong>
@@ -99,7 +103,7 @@ function AudioSettingRow({
   children: ReactNode
 }) {
   return (
-    <div className="settings-control-row">
+    <div className="settings-control-row" data-debug-name={`${label} setting`}>
       <div className="settings-control-copy">
         <strong>{label}</strong>
         <small>{detail}</small>
@@ -115,6 +119,9 @@ export function SettingsPage({
   runtimeStatusState,
   runtimeStatus,
   runtimeError,
+  buildInfoStatus,
+  buildInfo,
+  buildInfoError,
   asrStatus,
   asrStatusState,
   asrCapabilities,
@@ -144,7 +151,7 @@ export function SettingsPage({
     : 'about 1.51 GiB'
 
   return (
-    <div className="page settings-page">
+    <div className="page settings-page" data-debug-name="Settings page">
       <header className="page-heading">
         <div>
           <h1>Settings</h1>
@@ -160,7 +167,7 @@ export function SettingsPage({
 
       <div className="settings-layout">
         <div className="settings-main">
-          <section className="settings-section">
+          <section className="settings-section" data-debug-name="Capture settings">
             <header className="settings-section-heading">
               <h2>Capture</h2>
               <p>Microphone input and local buffering</p>
@@ -284,7 +291,7 @@ export function SettingsPage({
             </div>
           </section>
 
-          <section className="settings-section">
+          <section className="settings-section" data-debug-name="Speech and AI settings">
             <header className="settings-section-heading">
               <h2>Speech & AI</h2>
               <p>Local inference with whisper.cpp</p>
@@ -383,7 +390,7 @@ export function SettingsPage({
           </section>
         </div>
 
-        <section className="settings-section settings-application">
+        <section className="settings-section settings-application" data-debug-name="Application settings">
           <header className="settings-section-heading">
             <h2>Application</h2>
             <p>Interface and system behavior</p>
@@ -401,6 +408,34 @@ export function SettingsPage({
               label="Global shortcut"
               value={statusDetail(runtimeStatus?.globalShortcut, runtimeStatusState, 'Desktop app required')}
               tone={capabilityTone(runtimeStatus?.globalShortcut, runtimeStatusState)}
+            />
+          </dl>
+          <header className="settings-section-heading settings-subsection-heading">
+            <h2>Running build</h2>
+            <p>Identity reported by the executable currently open.</p>
+          </header>
+          <dl className="settings-list">
+            <SettingRow
+              label="Version"
+              value={buildInfo?.version ?? (buildInfoStatus === 'loading' ? 'Reading…' : 'Unavailable')}
+              detail={buildInfoError ?? 'Package version embedded at build time.'}
+              tone={loadTone(buildInfoStatus)}
+            />
+            <SettingRow
+              label="Build ID"
+              value={buildInfo?.buildId ?? (buildInfoStatus === 'loading' ? 'Reading…' : 'Unavailable')}
+              detail={buildInfo
+                ? `${buildInfo.profile} · ${buildInfo.builtAtUnixSeconds
+                  ? new Date(buildInfo.builtAtUnixSeconds * 1000).toLocaleString()
+                  : 'Build time unavailable'}`
+                : buildInfoError ?? 'Git commit and working-tree state embedded at build time.'}
+              tone={loadTone(buildInfoStatus)}
+            />
+            <SettingRow
+              label="Executable"
+              value={buildInfo?.executablePath ?? (buildInfoStatus === 'loading' ? 'Reading…' : 'Unavailable')}
+              detail={buildInfoError ?? 'Full path of the running executable.'}
+              tone={loadTone(buildInfoStatus)}
             />
           </dl>
         </section>

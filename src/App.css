@@ -202,11 +202,15 @@
 }
 
 .resource-status-bar {
+  position: relative;
+  z-index: 20;
   display: flex;
+  min-width: 0;
   min-height: 34px;
   flex: 0 0 34px;
   align-items: center;
   gap: 20px;
+  overflow: visible;
   padding: 0 17px;
   border-top: 1px solid var(--line);
   background: var(--sidebar);
@@ -235,7 +239,280 @@
 }
 
 .resource-status-processes {
+  white-space: nowrap;
+}
+
+.resource-status-process-group {
+  position: relative;
+  display: flex;
+  min-width: 0;
+  align-items: center;
   margin-left: auto;
+  outline: none;
+}
+
+.resource-status-process-group:focus-visible {
+  border-radius: 2px;
+  outline: 1px solid var(--accent);
+  outline-offset: 4px;
+}
+
+.resource-status-popover {
+  position: fixed;
+  right: 12px;
+  bottom: 44px;
+  z-index: 40;
+  width: min(660px, calc(100vw - 24px));
+  max-height: min(380px, 62vh);
+  overflow: auto;
+  border: 1px solid var(--line-strong);
+  background: #101720;
+  color: var(--text);
+  box-shadow: 0 12px 32px rgb(0 0 0 / 35%);
+  opacity: 0;
+  pointer-events: none;
+  transform: translateY(3px);
+  transition: opacity 120ms ease, transform 120ms ease;
+  visibility: hidden;
+}
+
+.resource-status-process-group:hover .resource-status-popover,
+.resource-status-process-group:focus-within .resource-status-popover {
+  opacity: 1;
+  pointer-events: auto;
+  transform: translateY(0);
+  visibility: visible;
+}
+
+.resource-status-popover > header {
+  position: sticky;
+  top: 0;
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--line);
+  background: #101720;
+  font-size: 11px;
+}
+
+.resource-status-popover > header span {
+  color: var(--muted);
+}
+
+.resource-status-popover ul {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.resource-status-popover li {
+  display: grid;
+  grid-template-columns: minmax(110px, .7fr) minmax(0, 1.3fr);
+  gap: 12px;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--line);
+  font-family: var(--font-mono);
+  font-size: 10px;
+  line-height: 1.45;
+}
+
+.resource-status-popover li:last-child {
+  border-bottom: 0;
+}
+
+.resource-process-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.resource-process-name small {
+  display: block;
+  color: var(--muted);
+  font-size: 9px;
+}
+
+.resource-process-usage {
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+
+.resource-status-popover > p {
+  margin: 0;
+  padding: 12px;
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.element-picker-controls {
+  position: relative;
+  display: flex;
+  min-width: 26px;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.element-picker-current {
+  max-width: 200px;
+  overflow: hidden;
+  color: var(--text);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.element-picker-toggle {
+  display: grid;
+  width: 26px;
+  height: 26px;
+  flex: 0 0 26px;
+  place-items: center;
+  padding: 0;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.element-picker-toggle:hover,
+.element-picker-toggle.is-active {
+  border-color: var(--line-strong);
+  background: var(--surface-active);
+  color: var(--accent);
+}
+
+.element-picker-toggle:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.element-picker-card {
+  position: fixed;
+  right: 12px;
+  bottom: 44px;
+  z-index: 45;
+  width: min(460px, calc(100vw - 24px));
+  padding: 12px;
+  border: 1px solid var(--line-strong);
+  background: #101720;
+  color: var(--text);
+  box-shadow: 0 12px 32px rgb(0 0 0 / 35%);
+}
+
+.element-picker-card > header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 10px;
+}
+
+.element-picker-card > header > div {
+  display: grid;
+  min-width: 0;
+  gap: 4px;
+}
+
+.element-picker-card > header strong {
+  font-size: 12px;
+}
+
+.element-picker-card > header span {
+  color: var(--muted);
+  font-family: var(--font-mono);
+  font-size: 9px;
+}
+
+.element-picker-card > header button,
+.element-picker-card-actions button {
+  display: inline-flex;
+  min-height: 26px;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 0 7px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--text);
+  cursor: pointer;
+}
+
+.element-picker-card > header button {
+  width: 26px;
+  flex: 0 0 26px;
+  padding: 0;
+}
+
+.element-picker-card code {
+  display: block;
+  max-height: 72px;
+  overflow: auto;
+  padding: 8px;
+  border: 1px solid var(--line);
+  background: var(--canvas);
+  color: var(--accent);
+  font-family: var(--font-mono);
+  font-size: 10px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+
+.element-picker-card-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 9px;
+}
+
+.element-picker-card-actions button {
+  font-size: 10px;
+}
+
+.element-picker-card-actions button:hover,
+.element-picker-card > header button:hover {
+  border-color: var(--accent);
+}
+
+.element-picker-card-actions > span {
+  color: var(--muted);
+  font-size: 10px;
+  text-align: right;
+  overflow-wrap: anywhere;
+}
+
+.element-picker-active,
+.element-picker-active * {
+  cursor: crosshair !important;
+}
+
+.element-picker-highlight {
+  position: fixed;
+  z-index: 35;
+  border: 1px solid var(--accent);
+  background: rgb(89 216 165 / 9%);
+  box-shadow: 0 0 0 1px rgb(89 216 165 / 18%);
+  pointer-events: none;
+}
+
+.element-picker-highlight > span {
+  position: absolute;
+  top: -22px;
+  left: -1px;
+  max-width: min(320px, 70vw);
+  overflow: hidden;
+  padding: 3px 6px;
+  background: var(--accent);
+  color: var(--canvas);
+  font-family: var(--font-mono);
+  font-size: 10px;
+  line-height: 1.4;
+  text-overflow: ellipsis;
   white-space: nowrap;
 }
 
@@ -1249,14 +1526,22 @@
   .resource-status-bar {
     min-height: 32px;
     flex-basis: 32px;
-    gap: 10px;
-    overflow: hidden;
+    gap: 8px;
+    overflow: visible;
     padding: 0 9px;
     font-size: 10px;
   }
   .resource-status-title { display: none; }
-  .resource-status-processes { display: none; }
+  .resource-status-process-group { margin-left: 0; }
+  .resource-status-processes {
+    font-size: 0;
+  }
+  .resource-status-processes::before {
+    content: attr(data-count) "p";
+    font-size: 10px;
+  }
   .resource-status-value { gap: 4px; }
+  .element-picker-current { max-width: 90px; }
   .page-heading {
     min-height: 0;
     align-items: flex-start;

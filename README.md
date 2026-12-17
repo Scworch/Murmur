@@ -34,7 +34,7 @@ The interface and microphone capture run without downloading the Whisper model. 
 
 ## Audio capture
 
-Microphone capture runs in CPAL's audio callback and writes mono samples to a bounded, lock-free in-memory queue. A separate worker converts the stream to PCM 16 kHz mono, runs Silero VAD on 512-sample frames, and emits meter and segment diagnostics to the UI. The selected device ID and VAD controls are saved locally. Disconnects and queue overflows are reported to the interface.
+Microphone capture runs in CPAL's audio callback and writes mono samples to a bounded, lock-free in-memory queue. A separate worker converts the stream to PCM 16 kHz mono, runs Silero VAD on 512-sample frames, and emits meter and segment diagnostics to the UI. The selected device ID and VAD controls are saved locally. Disconnects and queue overflows are reported to the interface. Recoverable WASAPI buffer discontinuities are counted rather than stopping capture; the input callback requests real-time scheduling and a 100 ms shared-mode buffer to reduce scheduling underruns.
 
 Audio segments are converted to PCM 16 kHz mono and held in memory for local transcription; raw audio is never written to disk. A bounded worker queue keeps Whisper inference outside the CPAL callback and audio processing thread. Queue overflow and recognition errors are surfaced in the interface.
 
@@ -42,7 +42,7 @@ Whisper large-v3 Turbo is downloaded only after the user requests it in Settings
 
 The bundled Silero model is from the [official Silero VAD repository](https://github.com/snakers4/silero-vad), pinned to commit `446da2ad95fc90d67a3b12e12ea3f5410b9b3ec4` and licensed under MIT; see `src-tauri/models/LICENSE-silero-vad.txt`.
 
-Closing the main window hides Murmur to the Windows system tray. Left-clicking the rounded tray icon restores the window; right-clicking opens the tray menu, where **Quit** exits the app. Launching a second copy restores the existing window rather than starting another instance. On startup, Murmur refreshes a per-user Start Menu shortcut so Windows Search targets the executable for the build currently launched. The bottom status strip samples CPU, RAM, GPU engine utilization, and per-process GPU memory for Murmur and its child processes (including WebView2 when it is launched as a child). GPU counters that Windows or the installed driver does not expose are shown as unavailable.
+Closing the main window hides Murmur to the Windows system tray. Left-clicking the rounded tray icon restores the window; right-clicking opens the tray menu, where **Quit** exits the app. Launching a second copy restores the existing window rather than starting another instance. On startup, Murmur refreshes a per-user Start Menu shortcut so Windows Search targets the executable for the build currently launched. The bottom status strip samples CPU, RAM, GPU engine utilization, and per-process GPU memory for Murmur and its child processes (including WebView2 when it is launched as a child). Hover or keyboard-focus the process count to view each process's PID and CPU/GPU/RAM/VRAM usage. GPU counters that Windows or the installed driver does not expose are shown as unavailable. Settings reports the running executable's version, build ID, profile, build time, and full executable path. The status-bar crosshair starts an element picker: hover to identify a UI block, click to pin its CSS selector, and copy it for troubleshooting; Escape cancels inspection.
 
 ## Development
 

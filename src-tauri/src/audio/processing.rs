@@ -110,7 +110,7 @@ impl AudioProcessor {
                 .copied()
                 .collect::<Vec<_>>()
             {
-                let (_, mut segments) = self.push_resampled_sample(sample, 0.0, 0)?;
+                let (_, mut segments) = self.push_resampled_sample(sample, 0.0, 0, 0)?;
                 completed.append(&mut segments);
             }
             self.input_chunk.clear();
@@ -128,6 +128,7 @@ impl AudioProcessor {
         sample: f32,
         queue_latency_ms: f32,
         dropped_samples: u64,
+        buffer_discontinuities: u64,
     ) -> Result<(Option<AudioMeter>, Vec<AudioSegment>), String> {
         self.input_samples_seen += 1;
         if let Some(resampler) = &mut self.resampler {
@@ -142,8 +143,12 @@ impl AudioProcessor {
                 let mut segments = Vec::new();
                 let mut meter = None;
                 for value in &output[0] {
-                    let (next_meter, mut next_segments) =
-                        self.push_resampled_sample(*value, queue_latency_ms, dropped_samples)?;
+                    let (next_meter, mut next_segments) = self.push_resampled_sample(
+                        *value,
+                        queue_latency_ms,
+                        dropped_samples,
+                        buffer_discontinuities,
+                    )?;
                     meter = next_meter.or(meter);
                     segments.append(&mut next_segments);
                 }
@@ -152,8 +157,12 @@ impl AudioProcessor {
             return Ok((None, Vec::new()));
         }
 
-        let (meter, segments) =
-            self.push_resampled_sample(sample, queue_latency_ms, dropped_samples)?;
+        let (meter, segments) = self.push_resampled_sample(
+            sample,
+            queue_latency_ms,
+            dropped_samples,
+            buffer_discontinuities,
+        )?;
         Ok((meter, segments))
     }
 
@@ -162,6 +171,7 @@ impl AudioProcessor {
         sample: f32,
         queue_latency_ms: f32,
         dropped_samples: u64,
+        buffer_discontinuities: u64,
     ) -> Result<(Option<AudioMeter>, Vec<AudioSegment>), String> {
         self.resampled_samples += 1;
         let pcm = (sample.clamp(-1.0, 1.0) * 32767.0).round() as i16;
@@ -212,6 +222,7 @@ impl AudioProcessor {
                         + self.last_processing_ms,
                     processing_ms: self.last_processing_ms,
                     dropped_samples,
+                    buffer_discontinuities,
                     input_sample_rate: self.input_rate,
                     channels: self.channels,
                     capture_ms: self.capture_samples * 1000 / TARGET_RATE as u64,
@@ -438,7 +449,7 @@ mod tests {
         for input_rate in [8000, 16000, 32000, 44100, 48000, 96000] {
             let mut processor = AudioProcessor::new(input_rate, 2, settings.clone()).unwrap();
             for _ in 0..input_rate {
-                let _ = processor.push_input_sample(0.0, 0.0, 0).unwrap();
+                let _ = processor.push_input_sample(0.0, 0.0, 0, 0).unwrap();
             }
             processor.finish().unwrap();
             let emitted = processor.capture_samples as usize + processor.pcm_frame.len();
@@ -447,6 +458,27 @@ mod tests {
                 "one second at {input_rate} Hz did not yield 16 kHz output"
             );
         }
+    }
+
+    #[test]
+    fn meter_reports_buffer_discontinuities() {
+        let mut settings = settings();
+        settings.vad_enabled = false;
+        let mut processor = AudioProcessor::new(TARGET_RATE, 1, settings).unwrap();
+        processor.last_meter_at = Instant::now() - std::time::Duration::from_secs(1);
+
+        let mut meter = None;
+        for _ in 0..FRAME_SAMPLES {
+            let (next_meter, _) = processor.push_input_sample(0.0, 0.0, 0, 3).unwrap();
+            meter = next_meter.or(meter);
+        }
+
+        assert_eq!(
+            meter
+                .expect("meter should be emitted after one PCM frame")
+                .buffer_discontinuities,
+            3
+        );
     }
 
     #[test]

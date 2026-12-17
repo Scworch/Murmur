@@ -85,7 +85,7 @@ function formatClock(milliseconds: number): string {
 
 function WatchRow({ label, value, tone }: { label: string; value: string; tone: StatusTone }) {
   return (
-    <div className={`watch-row tone-${tone}`}>
+    <div className={`watch-row tone-${tone}`} data-debug-name={`${label} diagnostic row`}>
       <dt>{label}</dt>
       <dd><span className="watch-dot" aria-hidden="true" />{value}</dd>
     </div>
@@ -94,7 +94,7 @@ function WatchRow({ label, value, tone }: { label: string; value: string; tone: 
 
 function PipelineStep({ label, value, tone }: { label: string; value: string; tone: StatusTone }) {
   return (
-    <li className={`pipeline-step tone-${tone}`}>
+    <li className={`pipeline-step tone-${tone}`} data-debug-name={`${label} pipeline step`}>
       <span className="pipeline-marker" aria-hidden="true" />
       <div>
         <strong>{label}</strong>
@@ -153,7 +153,7 @@ export function HomePage({
   }
 
   return (
-    <div className="page home-page">
+    <div className="page home-page" data-debug-name="Capture page">
       <header className="page-heading">
         <div>
           <h1>Capture</h1>
@@ -167,7 +167,7 @@ export function HomePage({
       </header>
 
       <div className="home-grid">
-        <section className="trace-inspector" aria-labelledby="trace-title">
+        <section className="trace-inspector" data-debug-name="Capture trace" aria-labelledby="trace-title">
           <header className="trace-header">
             <h2 id="trace-title">Capture trace</h2>
             <span className="trace-session-state">{capturing ? 'CAPTURE ACTIVE' : 'NO ACTIVE SESSION'}</span>
@@ -191,7 +191,7 @@ export function HomePage({
             />
           </ol>
 
-          <section className="transcript-region" aria-labelledby="transcript-title">
+          <section className="transcript-region" data-debug-name="Transcript" aria-labelledby="transcript-title">
             <div className="transcript-region-heading">
               <h3 id="transcript-title">Transcript</h3>
               <span>
@@ -223,6 +223,7 @@ export function HomePage({
                 {transcripts.map((transcript) => (
                   <li
                     className={`transcript-entry${transcript.isFinal ? ' is-final' : ' is-preliminary'}`}
+                    data-debug-name="Transcript entry"
                     key={transcript.segmentId}
                   >
                     <time className="transcript-entry-time">{formatClock(transcript.startMs)}</time>
@@ -238,7 +239,7 @@ export function HomePage({
             )}
           </section>
 
-          <section className="audio-diagnostics" aria-labelledby="audio-diagnostics-title">
+          <section className="audio-diagnostics" data-debug-name="VAD segment diagnostics" aria-labelledby="audio-diagnostics-title">
             <header className="audio-diagnostics-heading">
               <h3 id="audio-diagnostics-title">VAD segments</h3>
               <span>{audioSegments.length.toString().padStart(2, '0')} DETECTED</span>
@@ -254,7 +255,7 @@ export function HomePage({
             ) : (
               <ol className="audio-segment-list" aria-label="Detected speech segments">
                 {audioSegments.slice(0, 5).map((segment) => (
-                  <li className="audio-segment" key={segment.id}>
+                  <li className="audio-segment" data-debug-name="VAD audio segment" key={segment.id}>
                     <span className="audio-segment-time">{formatClock(segment.startMs)}</span>
                     <div className="audio-waveform" aria-hidden="true">
                       {segment.waveform.map((amplitude, index) => (
@@ -299,7 +300,7 @@ export function HomePage({
         </section>
 
         <aside className="runtime-column">
-          <section className="inspector-panel audio-monitor" aria-labelledby="audio-monitor-title">
+          <section className="inspector-panel audio-monitor" data-debug-name="Microphone input monitor" aria-labelledby="audio-monitor-title">
             <header className="inspector-heading">
               <h2 id="audio-monitor-title">Input monitor</h2>
               <span className={`runtime-label ${capturing ? 'tone-ready' : ''}`}>
@@ -343,10 +344,15 @@ export function HomePage({
                 value={audioMeter?.droppedSamples.toLocaleString() ?? '0'}
                 tone={audioMeter && audioMeter.droppedSamples > 0 ? 'warning' : 'muted'}
               />
+              <WatchRow
+                label="capture.discontinuities"
+                value={audioMeter?.bufferDiscontinuities.toLocaleString() ?? '0'}
+                tone={audioMeter && audioMeter.bufferDiscontinuities > 0 ? 'warning' : 'muted'}
+              />
             </dl>
           </section>
 
-          <section className="inspector-panel" aria-labelledby="runtime-title">
+          <section className="inspector-panel" data-debug-name="Runtime watch" aria-labelledby="runtime-title">
             <header className="inspector-heading">
               <h2 id="runtime-title">Runtime watch</h2>
               <span className="runtime-label">{runtimeStatusState === 'ready' ? 'CONNECTED' : runtimeStatusState.toUpperCase()}</span>

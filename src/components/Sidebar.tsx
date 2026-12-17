@@ -24,7 +24,7 @@ export function Sidebar({ page, onNavigate, runtimeStatusState }: SidebarProps) 
   const runtimeLabel = runtimeLabels[runtimeStatusState]
 
   return (
-    <aside className="sidebar">
+    <aside className="sidebar" data-debug-name="Primary sidebar">
       <div className="brand-wordmark">
         <span className="brand-name">Murmur</span>
       </div>

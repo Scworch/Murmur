@@ -31,6 +31,35 @@ struct RuntimeStatus {
     ai_runtime: CapabilityStatus,
 }
 
+#[derive(Clone, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct BuildInfo {
+    version: String,
+    build_id: String,
+    profile: String,
+    built_at_unix_seconds: Option<u64>,
+    executable_path: String,
+}
+
+#[tauri::command]
+fn get_build_info() -> Result<BuildInfo, String> {
+    let executable_path = std::env::current_exe()
+        .map_err(|error| format!("Could not read the running executable path: {error}"))?;
+
+    Ok(BuildInfo {
+        version: env!("CARGO_PKG_VERSION").to_string(),
+        build_id: option_env!("MURMUR_BUILD_ID")
+            .unwrap_or("unversioned")
+            .to_string(),
+        profile: option_env!("MURMUR_BUILD_PROFILE")
+            .unwrap_or("unknown")
+            .to_string(),
+        built_at_unix_seconds: option_env!("MURMUR_BUILD_UNIX_SECONDS")
+            .and_then(|value| value.parse().ok()),
+        executable_path: executable_path.to_string_lossy().into_owned(),
+    })
+}
+
 #[tauri::command]
 fn get_runtime_status(
     status: tauri::State<'_, RuntimeStatus>,
@@ -154,6 +183,7 @@ pub fn run() {
                 .build()
         })
         .invoke_handler(tauri::generate_handler![
+            get_build_info,
             get_runtime_status,
             asr::get_asr_status,
             asr::get_asr_capabilities,

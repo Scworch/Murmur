@@ -91,6 +91,7 @@ export interface AudioMeter {
   pipelineLatencyMs: number
   processingMs: number
   droppedSamples: number
+  bufferDiscontinuities: number
   inputSampleRate: number
   channels: number
   captureMs: number
@@ -112,7 +113,25 @@ export interface ResourceMetrics {
   ramBytes: number
   gpuMemoryBytes: number | null
   processCount: number
+  processes: ProcessResourceMetrics[]
   updatedAtUnixMs: number
+}
+
+export interface ProcessResourceMetrics {
+  pid: number
+  name: string
+  cpuPercent: number
+  gpuPercent: number | null
+  ramBytes: number
+  gpuMemoryBytes: number | null
+}
+
+export interface BuildInfo {
+  version: string
+  buildId: string
+  profile: string
+  builtAtUnixSeconds: number | null
+  executablePath: string
 }
 
 export interface SessionRecord {
