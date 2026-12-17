@@ -1,4 +1,4 @@
-export type Page = 'home' | 'sessions' | 'settings'
+export type Page = 'home' | 'sessions' | 'projects' | 'settings'
 export type LoadStatus = 'loading' | 'ready' | 'error' | 'unavailable'
 
 export type CapabilityState = 'ready' | 'notImplemented' | 'notConfigured'
@@ -72,6 +72,7 @@ export interface AppSettings {
   llmTemperature: number
   llmTopP: number
   llmContextLength: number
+  activeProjectId: number | null
   interfaceMode: 'Dark' | 'Light'
   modelDirectory: string
   performanceMode: 'Balanced' | 'Efficiency' | 'Quality'
@@ -206,6 +207,39 @@ export interface SessionRecord {
   active: number
   created_at: string
   updated_at: string
+  project_id: number | null
+  project_name: string | null
+}
+
+export interface ProjectRecord {
+  id: number
+  name: string
+  repository_path: string
+  description: string
+  excluded_directories: string[]
+  index_status: 'never' | 'ready' | 'error'
+  last_indexed_at: string | null
+  file_count: number
+  created_at: string
+  updated_at: string
+}
+
+export interface ProjectTerm {
+  term: string
+  aliases: string[]
+  description: string
+  manual: boolean
+}
+
+export interface ProjectIndexResult {
+  status: 'ready'
+  indexedAt: string
+  fileCount: number
+  changedFiles: number
+  removedFiles: number
+  terms: ProjectTerm[]
+  languages: string[]
+  technologies: string[]
 }
 
 export interface SessionTranscriptSegment {

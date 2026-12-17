@@ -8,6 +8,7 @@ use tauri::Manager;
 mod asr;
 mod audio;
 mod llm;
+mod project_index;
 #[cfg(windows)]
 mod resources;
 
@@ -243,6 +244,35 @@ pub fn run() {
                   ON transcript_segments(session_id, segment_id);
               "#,
                         kind: tauri_plugin_sql::MigrationKind::Up,
+                    }, tauri_plugin_sql::Migration {
+                        version: 3,
+                        description: "add projects, terms, and session project links",
+                        sql: r#"
+                CREATE TABLE projects (
+                  id INTEGER PRIMARY KEY AUTOINCREMENT,
+                  name TEXT NOT NULL,
+                  repository_path TEXT NOT NULL UNIQUE,
+                  description TEXT NOT NULL DEFAULT '',
+                  excluded_directories TEXT NOT NULL DEFAULT '[]',
+                  index_status TEXT NOT NULL DEFAULT 'never',
+                  last_indexed_at TEXT,
+                  file_count INTEGER NOT NULL DEFAULT 0,
+                  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+                  updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+                );
+                CREATE TABLE project_terms (
+                  id INTEGER PRIMARY KEY AUTOINCREMENT,
+                  project_id INTEGER NOT NULL,
+                  term TEXT NOT NULL,
+                  aliases TEXT NOT NULL DEFAULT '[]',
+                  description TEXT NOT NULL DEFAULT '',
+                  FOREIGN KEY (project_id) REFERENCES projects(id) ON DELETE CASCADE,
+                  UNIQUE (project_id, term)
+                );
+                ALTER TABLE sessions ADD COLUMN project_id INTEGER REFERENCES projects(id) ON DELETE SET NULL;
+                CREATE INDEX idx_sessions_project ON sessions(project_id);
+              "#,
+                        kind: tauri_plugin_sql::MigrationKind::Up,
                     }],
                 )
                 .build(),
@@ -313,6 +343,9 @@ pub fn run() {
             audio::get_audio_status,
             audio::start_audio_capture,
             audio::stop_audio_capture,
+            project_index::index_project,
+            project_index::write_project_terms,
+            project_index::read_project_terms,
             llm::discover_llm_models,
             llm::get_llm_model_details,
             llm::load_llm_model,

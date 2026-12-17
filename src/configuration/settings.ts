@@ -20,6 +20,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   llmTemperature: 0.2,
   llmTopP: 0.9,
   llmContextLength: 4096,
+  activeProjectId: null,
   interfaceMode: 'Dark',
   modelDirectory: '',
   performanceMode: 'Balanced',

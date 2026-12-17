@@ -5,6 +5,7 @@ import { Sidebar } from './components/Sidebar'
 import { HomePage } from './pages/HomePage'
 import { SessionsPage } from './pages/SessionsPage'
 import { SettingsPage } from './pages/SettingsPage'
+import { ProjectsPage } from './pages/ProjectsPage'
 import { ResourceStatusBar } from './components/ResourceStatusBar'
 import { InterfaceLanguageProvider } from './components/InterfaceLanguageProvider'
 import {
@@ -103,6 +104,9 @@ function App() {
           llmContextLength: [2048, 4096, 8192, 16384, 32768].includes(mergedSettings.llmContextLength)
             ? mergedSettings.llmContextLength
             : DEFAULT_SETTINGS.llmContextLength,
+          activeProjectId: typeof mergedSettings.activeProjectId === 'number' && Number.isSafeInteger(mergedSettings.activeProjectId)
+            ? mergedSettings.activeProjectId
+            : null,
           recordingMode: mergedSettings.recordingMode === 'Push to talk'
             ? 'Push to talk'
             : 'Always Listening',
@@ -178,6 +182,7 @@ function App() {
       appSettings.recordingMode,
       appSettings.asrProvider,
       appSettings.asrBackend,
+      appSettings.activeProjectId,
     )
     setActiveSessionId(sessionId)
     recordingStartedAt.current = Date.now()
@@ -254,6 +259,13 @@ function App() {
               />
             ) : null}
             {page === 'sessions' ? <SessionsPage /> : null}
+            {page === 'projects' ? (
+              <ProjectsPage
+                activeProjectId={appSettings.activeProjectId}
+                onActiveProjectChange={(activeProjectId) => updateSettings({ activeProjectId })}
+                isDesktopApp={isDesktopApp}
+              />
+            ) : null}
             {page === 'settings' ? (
               <SettingsPage
                 preferencesStatus={preferencesStatus}

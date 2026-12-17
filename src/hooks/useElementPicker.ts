@@ -21,6 +21,7 @@ export interface ElementInspection {
 const pageNames: Record<Page, string> = {
   home: 'Page / Home',
   sessions: 'Page / Sessions',
+  projects: 'Page / Projects',
   settings: 'Page / Settings',
 }
 

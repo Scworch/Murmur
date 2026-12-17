@@ -8,9 +8,10 @@ interface SidebarProps {
   runtimeStatusState: LoadStatus
 }
 
-const items: Array<{ id: Page; label: string; icon: 'home' | 'sessions' | 'settings' }> = [
+const items: Array<{ id: Page; label: string; icon: 'home' | 'sessions' | 'projects' | 'settings' }> = [
   { id: 'home', label: 'Home', icon: 'home' },
   { id: 'sessions', label: 'Sessions', icon: 'sessions' },
+  { id: 'projects', label: 'Projects', icon: 'projects' },
   { id: 'settings', label: 'Settings', icon: 'settings' },
 ]
 

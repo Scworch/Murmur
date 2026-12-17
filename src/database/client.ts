@@ -1,5 +1,6 @@
-import { isTauri } from '@tauri-apps/api/core'
+import { invoke, isTauri } from '@tauri-apps/api/core'
 import Database from '@tauri-apps/plugin-sql'
+import type { ProjectRecord, ProjectTerm } from '../types'
 
 let database: Database | null = null
 
@@ -17,7 +18,7 @@ export async function initializeDatabase(): Promise<Database> {
 export async function listSessions() {
   const db = await initializeDatabase()
   return db.select<Array<import('../types').SessionRecord>>(
-    'SELECT id, title, started_at, ended_at, duration_seconds, status, recording_mode, asr_provider, asr_backend, active, created_at, updated_at FROM sessions ORDER BY created_at DESC',
+    'SELECT sessions.id, sessions.title, sessions.started_at, sessions.ended_at, sessions.duration_seconds, sessions.status, sessions.recording_mode, sessions.asr_provider, sessions.asr_backend, sessions.active, sessions.created_at, sessions.updated_at, sessions.project_id, projects.name AS project_name FROM sessions LEFT JOIN projects ON projects.id = sessions.project_id ORDER BY sessions.created_at DESC',
   )
 }
 
@@ -26,6 +27,7 @@ export async function createRecordingSession(
   recordingMode: 'Always Listening' | 'Push to talk',
   asrProvider: 'whisper' | 'qwen3',
   asrBackend: string | null,
+  projectId: number | null,
 ): Promise<number> {
   const db = await initializeDatabase()
   await db.execute(
@@ -33,8 +35,8 @@ export async function createRecordingSession(
     ['recording', 'interrupted', new Date().toISOString()],
   )
   const result = await db.execute(
-    'INSERT INTO sessions (title, started_at, duration_seconds, status, recording_mode, asr_provider, asr_backend, active) VALUES (?, ?, 0, ?, ?, ?, ?, 1)',
-    [title, new Date().toISOString(), 'recording', recordingMode, asrProvider, asrBackend],
+    'INSERT INTO sessions (title, started_at, duration_seconds, status, recording_mode, asr_provider, asr_backend, active, project_id) VALUES (?, ?, 0, ?, ?, ?, ?, 1, ?)',
+    [title, new Date().toISOString(), 'recording', recordingMode, asrProvider, asrBackend, projectId],
   )
   return Number(result.lastInsertId)
 }
@@ -58,6 +60,125 @@ export async function renameSession(sessionId: number, title: string): Promise<v
 export async function deleteSession(sessionId: number): Promise<void> {
   const db = await initializeDatabase()
   await db.execute('DELETE FROM sessions WHERE id = ?', [sessionId])
+}
+
+
+export async function listProjects(): Promise<ProjectRecord[]> {
+  const db = await initializeDatabase()
+  const projects = await db.select<Array<Omit<ProjectRecord, 'excluded_directories'> & { excluded_directories: string }>>(
+    'SELECT * FROM projects ORDER BY updated_at DESC, name COLLATE NOCASE',
+  )
+  return projects.map((project) => {
+    let excludedDirectories: string[]
+    try {
+      const parsed: unknown = JSON.parse(project.excluded_directories)
+      excludedDirectories = Array.isArray(parsed)
+        ? parsed.filter((directory): directory is string => typeof directory === 'string')
+        : []
+    } catch (reason) {
+      throw new Error(`Project ${project.name} has invalid exclusion settings: ${String(reason)}`)
+    }
+    return { ...project, excluded_directories: excludedDirectories }
+  })
+}
+
+export async function createProject(name: string, repositoryPath: string): Promise<number> {
+  const db = await initializeDatabase()
+  const result = await db.execute(
+    'INSERT INTO projects (name, repository_path) VALUES (?, ?)',
+    [name.trim(), repositoryPath.trim()],
+  )
+  return Number(result.lastInsertId)
+}
+
+export async function updateProject(
+  projectId: number,
+  updates: Pick<ProjectRecord, 'name' | 'repository_path' | 'description' | 'excluded_directories'>,
+): Promise<void> {
+  const db = await initializeDatabase()
+  await db.execute(
+    'UPDATE projects SET name = ?, repository_path = ?, description = ?, excluded_directories = ?, updated_at = ? WHERE id = ?',
+    [
+      updates.name.trim(),
+      updates.repository_path.trim(),
+      updates.description.trim(),
+      JSON.stringify(updates.excluded_directories),
+      new Date().toISOString(),
+      projectId,
+    ],
+  )
+}
+
+export async function deleteProject(projectId: number): Promise<void> {
+  const db = await initializeDatabase()
+  await db.execute('DELETE FROM projects WHERE id = ?', [projectId])
+}
+
+export async function updateProjectIndexStatus(
+  projectId: number,
+  status: ProjectRecord['index_status'],
+  indexedAt: string | null,
+  fileCount: number,
+): Promise<void> {
+  const db = await initializeDatabase()
+  await db.execute(
+    'UPDATE projects SET index_status = ?, last_indexed_at = ?, file_count = ?, updated_at = ? WHERE id = ?',
+    [status, indexedAt, fileCount, new Date().toISOString(), projectId],
+  )
+}
+
+export async function listProjectSessions(projectId: number): Promise<Array<import('../types').SessionRecord>> {
+  const db = await initializeDatabase()
+  return db.select<Array<import('../types').SessionRecord>>(
+    'SELECT sessions.id, sessions.title, sessions.started_at, sessions.ended_at, sessions.duration_seconds, sessions.status, sessions.recording_mode, sessions.asr_provider, sessions.asr_backend, sessions.active, sessions.created_at, sessions.updated_at, sessions.project_id, projects.name AS project_name FROM sessions LEFT JOIN projects ON projects.id = sessions.project_id WHERE sessions.project_id = ? ORDER BY sessions.created_at DESC',
+    [projectId],
+  )
+}
+
+export async function listUnassignedSessions(): Promise<Array<import('../types').SessionRecord>> {
+  const db = await initializeDatabase()
+  return db.select<Array<import('../types').SessionRecord>>(
+    'SELECT sessions.id, sessions.title, sessions.started_at, sessions.ended_at, sessions.duration_seconds, sessions.status, sessions.recording_mode, sessions.asr_provider, sessions.asr_backend, sessions.active, sessions.created_at, sessions.updated_at, sessions.project_id, NULL AS project_name FROM sessions WHERE sessions.project_id IS NULL ORDER BY sessions.created_at DESC',
+  )
+}
+
+export async function writeProjectTerms(
+  projectId: number,
+  repositoryPath: string,
+  terms: ProjectTerm[],
+): Promise<void> {
+  if (!isTauri()) throw new Error('Project indexing is only available in the Murmur desktop app.')
+  await invoke('write_project_terms', { projectId, repositoryPath, terms })
+}
+
+export async function readProjectTerms(
+  projectId: number,
+  repositoryPath: string,
+): Promise<ProjectTerm[]> {
+  if (!isTauri()) throw new Error('Project indexing is only available in the Murmur desktop app.')
+  return invoke('read_project_terms', { projectId, repositoryPath })
+}
+
+export async function indexProject(
+  project: ProjectRecord,
+  fullReindex: boolean,
+): Promise<import('../types').ProjectIndexResult> {
+  if (!isTauri()) throw new Error('Project indexing is only available in the Murmur desktop app.')
+  return invoke('index_project', {
+    projectId: project.id,
+    repositoryPath: project.repository_path,
+    excludedDirectories: project.excluded_directories,
+    projectDescription: project.description,
+    fullReindex,
+  })
+}
+
+export async function moveSessionToProject(sessionId: number, projectId: number | null): Promise<void> {
+  const db = await initializeDatabase()
+  await db.execute(
+    'UPDATE sessions SET project_id = ?, updated_at = ? WHERE id = ?',
+    [projectId, new Date().toISOString(), sessionId],
+  )
 }
 
 export async function upsertTranscriptSegment(
