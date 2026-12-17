@@ -2,6 +2,8 @@
 use tauri::Manager;
 
 mod audio;
+#[cfg(windows)]
+mod resources;
 
 #[derive(Clone, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -135,6 +137,7 @@ pub fn run() {
             audio::stop_audio_capture
         ])
         .setup(|app| {
+            use tauri::WindowEvent;
             use tauri::menu::{Menu, MenuItem};
             use tauri::tray::TrayIconBuilder;
 
@@ -146,17 +149,42 @@ pub fn run() {
             TrayIconBuilder::new()
                 .icon(tray_icon)
                 .menu(&menu)
-                .on_menu_event(|app, event| match event.id.as_ref() {
+                .on_menu_event(move |app, event| match event.id.as_ref() {
                     "show" => {
                         if let Some(window) = app.get_webview_window("main") {
-                            let _ = window.show();
-                            let _ = window.set_focus();
+                            if let Err(error) = window.show() {
+                                log::error!("Could not restore Murmur from the tray: {error}");
+                            }
+                            if let Err(error) = window.set_focus() {
+                                log::error!("Could not focus the Murmur window: {error}");
+                            }
                         }
                     }
-                    "quit" => app.exit(0),
+                    "quit" => {
+                        app.exit(0);
+                    }
                     _ => {}
                 })
                 .build(app)?;
+
+            if let Some(window) = app.get_webview_window("main") {
+                window.set_icon(tauri::image::Image::from_bytes(include_bytes!(
+                    "../icons/icon.png"
+                ))?)?;
+                let window_to_hide = window.clone();
+                window.on_window_event(move |event| {
+                    if let WindowEvent::CloseRequested { api, .. } = event {
+                        api.prevent_close();
+                        if let Err(error) = window_to_hide.hide() {
+                            log::error!("Could not hide Murmur to the system tray: {error}");
+                        }
+                    }
+                });
+            }
+
+            if let Err(error) = create_start_menu_shortcut() {
+                log::error!("Could not update the Murmur Windows Search shortcut: {error}");
+            }
 
             app.manage(RuntimeStatus {
                 microphone: CapabilityStatus::not_configured("Checking input devices"),
@@ -166,6 +194,11 @@ pub fn run() {
                 ai_runtime: CapabilityStatus::not_implemented("AI runtime not implemented"),
             });
             app.manage(audio::AudioService::new());
+            #[cfg(windows)]
+            app.manage(
+                resources::ResourceMonitor::start(app.handle().clone())
+                    .map_err(std::io::Error::other)?,
+            );
 
             if cfg!(debug_assertions) {
                 app.handle().plugin(
@@ -178,4 +211,36 @@ pub fn run() {
         })
         .run(tauri::generate_context!())
         .expect("error while building tauri application");
+}
+
+#[cfg(windows)]
+fn create_start_menu_shortcut() -> Result<(), String> {
+    use mslnk::ShellLink;
+    use std::{env, fs, path::PathBuf};
+
+    let executable = env::current_exe().map_err(|error| error.to_string())?;
+    let app_data = env::var_os("APPDATA").map(PathBuf::from).ok_or_else(|| {
+        "The current user's roaming AppData directory is unavailable.".to_string()
+    })?;
+    let programs = app_data
+        .join("Microsoft")
+        .join("Windows")
+        .join("Start Menu")
+        .join("Programs");
+    fs::create_dir_all(&programs).map_err(|error| error.to_string())?;
+
+    let executable_path = executable
+        .to_str()
+        .ok_or_else(|| "The Murmur executable path is not valid Unicode.".to_string())?;
+    let mut shortcut = ShellLink::new(&executable).map_err(|error| error.to_string())?;
+    shortcut.set_name(Some("Murmur".to_string()));
+    shortcut.set_icon_location(Some(executable_path.to_string()));
+    shortcut
+        .create_lnk(programs.join("Murmur.lnk"))
+        .map_err(|error| error.to_string())
+}
+
+#[cfg(not(windows))]
+fn create_start_menu_shortcut() -> Result<(), String> {
+    Ok(())
 }

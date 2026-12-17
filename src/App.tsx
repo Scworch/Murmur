@@ -5,10 +5,12 @@ import { Sidebar } from './components/Sidebar'
 import { HomePage } from './pages/HomePage'
 import { SessionsPage } from './pages/SessionsPage'
 import { SettingsPage } from './pages/SettingsPage'
+import { ResourceStatusBar } from './components/ResourceStatusBar'
 import { initializeDatabase } from './database/client'
 import { getRuntimeStatus } from './commands/runtime'
 import { DEFAULT_SETTINGS, settingsStore } from './configuration/settings'
 import { useAudioEngine } from './hooks/useAudioEngine'
+import { useResourceMetrics } from './hooks/useResourceMetrics'
 import type { LoadStatus, Page, RuntimeStatus } from './types'
 
 function App() {
@@ -24,6 +26,7 @@ function App() {
   const [runtimeStatus, setRuntimeStatus] = useState<RuntimeStatus | null>(null)
   const [runtimeError, setRuntimeError] = useState<string | null>(null)
   const audio = useAudioEngine(isDesktopApp, appSettings)
+  const resourceMetrics = useResourceMetrics(isDesktopApp)
 
   const updateSettings = useCallback((updates: Partial<typeof DEFAULT_SETTINGS>) => {
     setAppSettings((current) => ({ ...current, ...updates }))
@@ -103,43 +106,46 @@ function App() {
   return (
     <main className="app-shell">
       <Sidebar page={page} onNavigate={setPage} runtimeStatusState={runtimeStatusState} />
-      <section className="workspace">
-        {page === 'home' ? (
-          <HomePage
-            databaseStatus={databaseStatus}
-            databaseError={databaseError}
-            runtimeStatusState={runtimeStatusState}
-            runtimeStatus={runtimeStatus}
-            runtimeError={runtimeError}
-            isDesktopApp={isDesktopApp}
-            audioStatus={audio.status}
-            audioMeter={audio.meter}
-            audioSegments={audio.segments}
-            audioError={audio.error}
-            audioDeviceStatus={audio.deviceStatus}
-            audioDevices={audio.devices}
-            onStartCapture={audio.start}
-            onStopCapture={audio.stop}
-          />
-        ) : null}
-        {page === 'sessions' ? <SessionsPage /> : null}
-        {page === 'settings' ? (
-          <SettingsPage
-            preferencesStatus={preferencesStatus}
-            preferencesError={preferencesError}
-            runtimeStatusState={runtimeStatusState}
-            runtimeStatus={runtimeStatus}
-            runtimeError={runtimeError}
-            settings={appSettings}
-            onSettingsChange={updateSettings}
-            audioDevices={audio.devices}
-            audioDeviceStatus={audio.deviceStatus}
-            audioStatus={audio.status}
-            audioError={audio.error}
-            onRefreshAudioDevices={audio.refreshDevices}
-          />
-        ) : null}
-      </section>
+      <div className="workspace-shell">
+        <section className="workspace">
+          {page === 'home' ? (
+            <HomePage
+              databaseStatus={databaseStatus}
+              databaseError={databaseError}
+              runtimeStatusState={runtimeStatusState}
+              runtimeStatus={runtimeStatus}
+              runtimeError={runtimeError}
+              isDesktopApp={isDesktopApp}
+              audioStatus={audio.status}
+              audioMeter={audio.meter}
+              audioSegments={audio.segments}
+              audioError={audio.error}
+              audioDeviceStatus={audio.deviceStatus}
+              audioDevices={audio.devices}
+              onStartCapture={audio.start}
+              onStopCapture={audio.stop}
+            />
+          ) : null}
+          {page === 'sessions' ? <SessionsPage /> : null}
+          {page === 'settings' ? (
+            <SettingsPage
+              preferencesStatus={preferencesStatus}
+              preferencesError={preferencesError}
+              runtimeStatusState={runtimeStatusState}
+              runtimeStatus={runtimeStatus}
+              runtimeError={runtimeError}
+              settings={appSettings}
+              onSettingsChange={updateSettings}
+              audioDevices={audio.devices}
+              audioDeviceStatus={audio.deviceStatus}
+              audioStatus={audio.status}
+              audioError={audio.error}
+              onRefreshAudioDevices={audio.refreshDevices}
+            />
+          ) : null}
+        </section>
+        <ResourceStatusBar metrics={resourceMetrics} isDesktopApp={isDesktopApp} />
+      </div>
     </main>
   )
 }

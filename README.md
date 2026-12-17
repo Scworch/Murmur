@@ -36,6 +36,8 @@ Microphone capture runs in CPAL's audio callback and writes mono samples to a bo
 
 Captured samples and segment buffers remain in memory and are discarded after diagnostics are generated. Murmur does not write raw audio to disk. The bundled Silero model is from the [official Silero VAD repository](https://github.com/snakers4/silero-vad), pinned to commit `446da2ad95fc90d67a3b12e12ea3f5410b9b3ec4` and licensed under MIT; see `src-tauri/models/LICENSE-silero-vad.txt`.
 
+Closing the main window hides Murmur to the Windows system tray; choose **Quit** from the tray menu to exit. On startup, Murmur refreshes a per-user Start Menu shortcut so Windows Search targets the executable for the build currently launched. The bottom status strip samples CPU, RAM, GPU engine utilization, and per-process GPU memory for Murmur and its child processes (including WebView2 when it is launched as a child). GPU counters that Windows or the installed driver does not expose are shown as unavailable.
+
 ## Development
 
 ```powershell

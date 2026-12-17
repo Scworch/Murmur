@@ -71,6 +71,15 @@ export interface AudioSegment {
   completedAtUnixMs: number
 }
 
+export interface ResourceMetrics {
+  cpuPercent: number
+  gpuPercent: number | null
+  ramBytes: number
+  gpuMemoryBytes: number | null
+  processCount: number
+  updatedAtUnixMs: number
+}
+
 export interface SessionRecord {
   id: number
   title: string

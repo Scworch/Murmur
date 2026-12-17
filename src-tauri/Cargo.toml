@@ -30,3 +30,9 @@ cpal = "0.18.2"
 rubato = "0.16.2"
 crossbeam-queue = "0.3.12"
 ort = { version = "=2.0.0-rc.15", features = ["ndarray"] }
+
+[target."cfg(windows)".dependencies]
+hypomnesis = { version = "0.2.16", default-features = false, features = ["dxgi", "pdh"] }
+mslnk = "0.1.8"
+sysinfo = { version = "0.37.2", default-features = false, features = ["system"] }
+windows = { version = "0.62.2", features = ["Win32_System_Performance"] }
