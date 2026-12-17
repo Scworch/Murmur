@@ -5,9 +5,11 @@ import type {
   AudioMeter,
   AudioSegment,
   AudioStatus,
+  AsrStatus,
   CapabilityStatus,
   LoadStatus,
   RuntimeStatus,
+  TranscriptUpdate,
 } from '../types'
 
 interface HomePageProps {
@@ -16,6 +18,10 @@ interface HomePageProps {
   runtimeStatusState: LoadStatus
   runtimeStatus: RuntimeStatus | null
   runtimeError: string | null
+  asrStatus: AsrStatus
+  asrStatusState: LoadStatus
+  transcripts: TranscriptUpdate[]
+  asrError: string | null
   isDesktopApp: boolean
   audioStatus: AudioStatus
   audioMeter: AudioMeter | null
@@ -104,6 +110,10 @@ export function HomePage({
   runtimeStatusState,
   runtimeStatus,
   runtimeError,
+  asrStatus,
+  asrStatusState,
+  transcripts,
+  asrError,
   isDesktopApp,
   audioStatus,
   audioMeter,
@@ -126,9 +136,16 @@ export function HomePage({
           : isDesktopApp
             ? 'No input devices found'
             : 'Desktop app required'
-  const asrDetail = capabilityDetail(runtimeStatus?.asr, runtimeStatusState, 'No local ASR model configured')
+  const asrDetail = asrStatusState === 'loading' ? 'Checking Whisper runtime' : asrStatus.detail
   const databaseTone = loadTone(databaseStatus)
   const micTone = audioTone(audioStatus, audioDeviceStatus)
+  const asrTone: StatusTone = asrStatusState === 'loading'
+    ? 'loading'
+    : asrStatusState === 'error' || asrStatus.state === 'error'
+      ? 'error'
+      : asrStatus.modelLoaded
+        ? 'ready'
+        : 'warning'
   const level = Math.min(1, Math.max(0, audioMeter?.peak ?? 0))
   const canStart = isDesktopApp && audioDeviceStatus !== 'loading' && audioDevices.length > 0
   const toggleCapture = () => {
@@ -168,24 +185,57 @@ export function HomePage({
               tone={databaseTone}
             />
             <PipelineStep
-              label="Speech model"
+              label="Whisper ASR"
               value={asrDetail}
-              tone={capabilityTone(runtimeStatus?.asr, runtimeStatusState)}
+              tone={asrTone}
             />
           </ol>
 
           <section className="transcript-region" aria-labelledby="transcript-title">
             <div className="transcript-region-heading">
               <h3 id="transcript-title">Transcript</h3>
-              <span>ASR not connected</span>
+              <span>
+                {asrStatus.modelLoaded
+                  ? asrStatus.state === 'transcribing'
+                    ? 'TRANSCRIBING'
+                    : `LOCAL · ${asrStatus.backend?.toUpperCase() ?? 'READY'}`
+                  : asrStatus.modelDownloaded
+                    ? 'MODEL READY TO LOAD'
+                    : 'MODEL NOT DOWNLOADED'}
+              </span>
             </div>
-            <div className="transcript-empty" role="status">
-              <div className="trace-gutter" aria-hidden="true"><span /></div>
-              <div>
-                <h3>No transcript segments</h3>
-                <p>Speech recognition is not part of this stage. Capture and voice activity are shown in the diagnostics below.</p>
+            {transcripts.length === 0 ? (
+              <div className="transcript-empty" role="status">
+                <div className="trace-gutter" aria-hidden="true"><span /></div>
+                <div>
+                  <h3>No transcript segments</h3>
+                  <p>
+                    {asrStatus.modelLoaded
+                      ? capturing
+                        ? 'Speak into the selected microphone. Whisper will show preliminary text while it processes each speech segment.'
+                        : 'Start microphone capture to create a local transcript.'
+                      : 'Download and load Whisper from Settings to enable local transcription.'}
+                  </p>
+                </div>
               </div>
-            </div>
+            ) : (
+              <ol className="transcript-list" aria-label="Recognized speech" aria-live="polite" aria-relevant="additions text">
+                {transcripts.map((transcript) => (
+                  <li
+                    className={`transcript-entry${transcript.isFinal ? ' is-final' : ' is-preliminary'}`}
+                    key={transcript.segmentId}
+                  >
+                    <time className="transcript-entry-time">{formatClock(transcript.startMs)}</time>
+                    <p>{transcript.text || 'Recognizing…'}</p>
+                    <span className="transcript-entry-state">
+                      {transcript.isFinal
+                        ? transcript.language?.toUpperCase() ?? 'FINAL'
+                        : 'PRELIMINARY'}
+                    </span>
+                  </li>
+                ))}
+              </ol>
+            )}
           </section>
 
           <section className="audio-diagnostics" aria-labelledby="audio-diagnostics-title">
@@ -222,6 +272,7 @@ export function HomePage({
           </section>
 
           {audioError ? <p className="inline-error audio-inline-error" role="alert">{audioError}</p> : null}
+          {asrError ? <p className="inline-error audio-inline-error" role="alert">{asrError}</p> : null}
 
           <footer className="recording-controls">
             <button

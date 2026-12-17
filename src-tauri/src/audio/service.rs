@@ -2,6 +2,7 @@ use super::{
     AudioDevice, AudioSettings, AudioStatus, emit_error, emit_meter, emit_segment, emit_status,
     shared_status,
 };
+use crate::asr::AsrService;
 use crate::audio::{devices, processing::AudioProcessor};
 use cpal::{
     Device, DeviceId, SampleFormat, SizedSample, StreamConfig,
@@ -18,7 +19,7 @@ use std::{
     thread::{self, JoinHandle},
     time::{Duration, Instant},
 };
-use tauri::AppHandle;
+use tauri::{AppHandle, Emitter};
 
 const DEFAULT_DEVICE_ID: &str = "default";
 const INPUT_QUEUE_SECONDS: usize = 2;
@@ -27,13 +28,15 @@ const MONITOR_INTERVAL: Duration = Duration::from_millis(100);
 pub struct AudioService {
     session: Mutex<Option<CaptureSession>>,
     status: Arc<Mutex<AudioStatus>>,
+    asr: AsrService,
 }
 
 impl AudioService {
-    pub fn new() -> Self {
+    pub fn new(asr: AsrService) -> Self {
         Self {
             session: Mutex::new(None),
             status: shared_status(),
+            asr,
         }
     }
 
@@ -69,6 +72,7 @@ impl AudioService {
         let supervisor_stop = Arc::clone(&stop);
         let supervisor_active = Arc::clone(&active);
         let supervisor_app = app.clone();
+        let supervisor_asr = self.asr.clone();
         let (startup_tx, startup_rx) = mpsc::sync_channel(1);
         let thread = thread::Builder::new()
             .name("murmur-audio-capture".to_string())
@@ -79,6 +83,7 @@ impl AudioService {
                     supervisor_stop,
                     supervisor_active,
                     status,
+                    supervisor_asr,
                     startup_tx,
                 )
             })
@@ -157,6 +162,7 @@ fn capture_supervisor(
     stop: Arc<AtomicBool>,
     active: Arc<AtomicBool>,
     status: Arc<Mutex<AudioStatus>>,
+    asr: AsrService,
     startup: SyncSender<Result<(), String>>,
 ) {
     let result = open_capture(&app, &settings);
@@ -216,6 +222,7 @@ fn capture_supervisor(
     let (processing_error_tx, processing_error_rx) = mpsc::sync_channel(1);
     let worker_stop = Arc::clone(&stop);
     let worker_app = app.clone();
+    let worker_asr = asr.clone();
     let worker_queue = Arc::clone(&queue);
     let worker_dropped_samples = Arc::clone(&dropped_samples);
     let settings_for_worker = settings.clone();
@@ -227,6 +234,7 @@ fn capture_supervisor(
                 worker_queue,
                 worker_dropped_samples,
                 worker_stop,
+                worker_asr,
                 settings_for_worker,
                 input_rate,
                 channels,
@@ -561,6 +569,7 @@ fn process_audio(
     queue: Arc<ArrayQueue<f32>>,
     dropped_samples: Arc<AtomicU64>,
     stop: Arc<AtomicBool>,
+    asr: AsrService,
     settings: AudioSettings,
     input_rate: u32,
     channels: u16,
@@ -589,6 +598,7 @@ fn process_audio(
                         emit_meter(&app, &meter);
                     }
                     for segment in segments {
+                        forward_segment_to_asr(&app, &asr, &segment);
                         emit_segment(&app, &segment);
                     }
                 }
@@ -605,12 +615,22 @@ fn process_audio(
     match processor.finish() {
         Ok(segments) => {
             for segment in segments {
+                forward_segment_to_asr(&app, &asr, &segment);
                 emit_segment(&app, &segment);
             }
         }
         Err(error) => {
             let _ = error_tx.try_send(format!("Could not flush audio processing: {error}"));
         }
+    }
+}
+
+fn forward_segment_to_asr(app: &AppHandle, asr: &AsrService, segment: &super::AudioSegment) {
+    if let Err(error) = asr.submit_segment(segment.clone()) {
+        if let Err(emit_error) = app.emit("asr-error", error.clone()) {
+            log::error!("Failed to emit ASR queue error: {emit_error}");
+        }
+        log::warn!("Could not queue an audio segment for transcription: {error}");
     }
 }
 

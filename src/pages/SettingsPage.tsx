@@ -1,6 +1,8 @@
 import type { ReactNode } from 'react'
 import type {
   AppSettings,
+  AsrCapabilities,
+  AsrStatus,
   AudioDevice,
   AudioStatus,
   CapabilityStatus,
@@ -15,6 +17,11 @@ interface SettingsPageProps {
   runtimeStatusState: LoadStatus
   runtimeStatus: RuntimeStatus | null
   runtimeError: string | null
+  asrStatus: AsrStatus
+  asrStatusState: LoadStatus
+  asrCapabilities: AsrCapabilities | null
+  asrError: string | null
+  isDesktopApp: boolean
   settings: AppSettings
   onSettingsChange: (updates: Partial<AppSettings>) => void
   audioDevices: AudioDevice[]
@@ -22,6 +29,9 @@ interface SettingsPageProps {
   audioStatus: AudioStatus
   audioError: string | null
   onRefreshAudioDevices: () => Promise<void>
+  onDownloadAsrModel: () => Promise<void>
+  onLoadAsrModel: (backend: AppSettings['asrBackend']) => Promise<void>
+  onUnloadAsrModel: () => Promise<void>
 }
 
 function statusDetail(status: CapabilityStatus | undefined, loadStatus: LoadStatus, unavailableDetail: string): string {
@@ -105,6 +115,11 @@ export function SettingsPage({
   runtimeStatusState,
   runtimeStatus,
   runtimeError,
+  asrStatus,
+  asrStatusState,
+  asrCapabilities,
+  asrError,
+  isDesktopApp,
   settings,
   onSettingsChange,
   audioDevices,
@@ -112,9 +127,21 @@ export function SettingsPage({
   audioStatus,
   audioError,
   onRefreshAudioDevices,
+  onDownloadAsrModel,
+  onLoadAsrModel,
+  onUnloadAsrModel,
 }: SettingsPageProps) {
   const capturing = audioStatus.state === 'capturing'
   const selectedDeviceExists = audioDevices.some((device) => device.id === settings.microphone)
+  const asrBusy = asrStatus.state === 'downloading'
+    || asrStatus.state === 'loading'
+    || asrStatus.state === 'transcribing'
+  const downloadPercent = asrStatus.totalBytes
+    ? Math.min(100, Math.round(asrStatus.downloadedBytes / asrStatus.totalBytes * 100))
+    : 0
+  const modelSize = asrCapabilities
+    ? `${(asrCapabilities.modelSizeBytes / 1_073_741_824).toFixed(2)} GiB`
+    : 'about 1.51 GiB'
 
   return (
     <div className="page settings-page">
@@ -129,6 +156,7 @@ export function SettingsPage({
       {preferencesError ? <p className="inline-error" role="alert">Local preferences unavailable: {preferencesError}</p> : null}
       {runtimeError ? <p className="inline-error" role="alert">Runtime status unavailable: {runtimeError}</p> : null}
       {audioError ? <p className="inline-error" role="alert">{audioError}</p> : null}
+      {asrError ? <p className="inline-error" role="alert">{asrError}</p> : null}
 
       <div className="settings-layout">
         <div className="settings-main">
@@ -259,22 +287,99 @@ export function SettingsPage({
           <section className="settings-section">
             <header className="settings-section-heading">
               <h2>Speech & AI</h2>
-              <p>Providers and local resources</p>
+              <p>Local inference with whisper.cpp</p>
             </header>
-            <dl className="settings-list">
-              <SettingRow
+            <div className="settings-controls">
+              <AudioSettingRow
                 label="ASR provider"
-                value={statusDetail(runtimeStatus?.asr, runtimeStatusState, 'No local ASR model configured')}
-                detail="Only local processing is planned; no cloud provider is offered."
-                tone={capabilityTone(runtimeStatus?.asr, runtimeStatusState)}
-              />
-              <SettingRow
-                label="Local model directory"
-                value="Unavailable in this build"
-                detail="Model selection and loading are not implemented."
-                tone="warning"
-              />
-            </dl>
+                detail={asrStatusState === 'loading' ? 'Checking local runtime.' : asrStatus.detail}
+              >
+                <strong className="settings-value">Whisper.cpp · large-v3 Turbo</strong>
+              </AudioSettingRow>
+
+              <AudioSettingRow
+                label="Compute backend"
+                detail={`CUDA build: ${asrCapabilities?.cudaCompiled ? 'available' : 'not compiled'} · NVIDIA driver: ${asrCapabilities?.cudaDriverAvailable ? 'detected' : 'not detected'} · cuBLAS runtime: ${asrCapabilities?.cudaRuntimeAvailable ? 'available' : 'not found'}.`}
+              >
+                <select
+                  aria-label="Whisper compute backend"
+                  value={settings.asrBackend}
+                  disabled={!isDesktopApp || asrBusy || asrStatus.modelLoaded || preferencesStatus === 'loading'}
+                  onChange={(event) => onSettingsChange({
+                    asrBackend: event.currentTarget.value as AppSettings['asrBackend'],
+                  })}
+                >
+                  <option value="auto">Automatic · CUDA with CPU fallback</option>
+                  <option value="cuda">NVIDIA CUDA</option>
+                  <option value="cpu">CPU</option>
+                </select>
+              </AudioSettingRow>
+
+              <AudioSettingRow
+                label="Model file"
+                detail={`Stored outside the application bundle · ${modelSize}.`}
+              >
+                <code className="settings-model-path">
+                  {asrStatus.modelPath || 'Local application data'}
+                </code>
+              </AudioSettingRow>
+
+              <AudioSettingRow
+                label="Download"
+                detail={asrStatus.detail}
+              >
+                <div className="asr-model-actions">
+                  <button
+                    type="button"
+                    className="refresh-devices-button"
+                    disabled={!isDesktopApp || asrBusy || asrStatus.modelDownloaded}
+                    onClick={() => { void onDownloadAsrModel().catch(() => undefined) }}
+                  >
+                    {asrStatus.state === 'downloading'
+                      ? `Downloading · ${downloadPercent}%`
+                      : asrStatus.modelDownloaded
+                        ? 'Model downloaded'
+                        : `Download model · ${modelSize}`}
+                  </button>
+                  {asrStatus.state === 'downloading' ? (
+                    <progress
+                      className="asr-download-progress"
+                      max={asrStatus.totalBytes ?? 100}
+                      value={asrStatus.downloadedBytes}
+                      aria-label="Whisper model download progress"
+                    />
+                  ) : null}
+                </div>
+              </AudioSettingRow>
+
+              <AudioSettingRow
+                label="Model runtime"
+                detail={asrStatus.error ?? asrStatus.detail}
+              >
+                <div className="asr-model-actions">
+                  <button
+                    type="button"
+                    className="refresh-devices-button"
+                    disabled={!isDesktopApp || !asrStatus.modelDownloaded || asrBusy || asrStatus.modelLoaded}
+                    onClick={() => { void onLoadAsrModel(settings.asrBackend).catch(() => undefined) }}
+                  >
+                    {asrStatus.state === 'loading' && !asrStatus.modelLoaded
+                      ? 'Loading…'
+                      : asrStatus.modelLoaded
+                        ? `Loaded · ${asrStatus.backend?.toUpperCase() ?? 'READY'}`
+                        : 'Load model'}
+                  </button>
+                  <button
+                    type="button"
+                    className="refresh-devices-button"
+                    disabled={!isDesktopApp || !asrStatus.modelLoaded || asrBusy}
+                    onClick={() => { void onUnloadAsrModel().catch(() => undefined) }}
+                  >
+                    Unload
+                  </button>
+                </div>
+              </AudioSettingRow>
+            </div>
           </section>
         </div>
 

@@ -16,6 +16,40 @@ export interface RuntimeStatus {
   aiRuntime: CapabilityStatus
 }
 
+export type AsrBackend = 'auto' | 'cuda' | 'cpu'
+export type AsrState = 'idle' | 'downloading' | 'loading' | 'loaded' | 'transcribing' | 'error'
+
+export interface AsrCapabilities {
+  modelName: string
+  modelSizeBytes: number
+  supportedLanguages: string[]
+  automaticLanguageDetection: boolean
+  cudaCompiled: boolean
+  cudaDriverAvailable: boolean
+  cudaRuntimeAvailable: boolean
+}
+
+export interface AsrStatus {
+  state: AsrState
+  modelPath: string
+  modelDownloaded: boolean
+  modelLoaded: boolean
+  backend: Exclude<AsrBackend, 'auto'> | null
+  detail: string
+  downloadedBytes: number
+  totalBytes: number | null
+  error: string | null
+}
+
+export interface TranscriptUpdate {
+  segmentId: number
+  startMs: number
+  endMs: number
+  text: string
+  language: string | null
+  isFinal: boolean
+}
+
 export interface AppSettings {
   microphone: string
   vadEnabled: boolean
@@ -24,7 +58,8 @@ export interface AppSettings {
   vadPreRollMs: number
   vadPostRollMs: number
   recordingMode: 'Continuous' | 'Push to talk'
-  asrProvider: 'Local (not configured)'
+  asrProvider: 'Whisper.cpp' | 'Local (not configured)'
+  asrBackend: AsrBackend
   interfaceMode: 'Dark' | 'Light'
   modelDirectory: string
   performanceMode: 'Balanced' | 'Efficiency' | 'Quality'

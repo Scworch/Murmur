@@ -10,6 +10,7 @@ import { initializeDatabase } from './database/client'
 import { getRuntimeStatus } from './commands/runtime'
 import { DEFAULT_SETTINGS, settingsStore } from './configuration/settings'
 import { useAudioEngine } from './hooks/useAudioEngine'
+import { useAsr } from './hooks/useAsr'
 import { useResourceMetrics } from './hooks/useResourceMetrics'
 import type { LoadStatus, Page, RuntimeStatus } from './types'
 
@@ -26,6 +27,7 @@ function App() {
   const [runtimeStatus, setRuntimeStatus] = useState<RuntimeStatus | null>(null)
   const [runtimeError, setRuntimeError] = useState<string | null>(null)
   const audio = useAudioEngine(isDesktopApp, appSettings)
+  const asr = useAsr(isDesktopApp)
   const resourceMetrics = useResourceMetrics(isDesktopApp)
 
   const updateSettings = useCallback((updates: Partial<typeof DEFAULT_SETTINGS>) => {
@@ -54,6 +56,9 @@ function App() {
         setAppSettings({
           ...mergedSettings,
           microphone: mergedSettings.microphone || 'default',
+          asrBackend: ['auto', 'cuda', 'cpu'].includes(mergedSettings.asrBackend)
+            ? mergedSettings.asrBackend
+            : DEFAULT_SETTINGS.asrBackend,
           vadThreshold: Number.isFinite(mergedSettings.vadThreshold)
             ? Math.min(0.9, Math.max(0.1, mergedSettings.vadThreshold))
             : DEFAULT_SETTINGS.vadThreshold,
@@ -115,6 +120,10 @@ function App() {
               runtimeStatusState={runtimeStatusState}
               runtimeStatus={runtimeStatus}
               runtimeError={runtimeError}
+              asrStatus={asr.status}
+              asrStatusState={asr.statusState}
+              transcripts={asr.transcripts}
+              asrError={asr.error}
               isDesktopApp={isDesktopApp}
               audioStatus={audio.status}
               audioMeter={audio.meter}
@@ -134,6 +143,11 @@ function App() {
               runtimeStatusState={runtimeStatusState}
               runtimeStatus={runtimeStatus}
               runtimeError={runtimeError}
+              asrStatus={asr.status}
+              asrStatusState={asr.statusState}
+              asrCapabilities={asr.capabilities}
+              asrError={asr.error}
+              isDesktopApp={isDesktopApp}
               settings={appSettings}
               onSettingsChange={updateSettings}
               audioDevices={audio.devices}
@@ -141,6 +155,9 @@ function App() {
               audioStatus={audio.status}
               audioError={audio.error}
               onRefreshAudioDevices={audio.refreshDevices}
+              onDownloadAsrModel={asr.download}
+              onLoadAsrModel={asr.load}
+              onUnloadAsrModel={asr.unload}
             />
           ) : null}
         </section>

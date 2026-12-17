@@ -92,6 +92,8 @@ pub struct AudioSegment {
     pub speech_probability: f32,
     pub waveform: Vec<f32>,
     pub completed_at_unix_ms: u64,
+    #[serde(skip)]
+    pub pcm_16khz: Arc<[i16]>,
 }
 
 #[tauri::command]

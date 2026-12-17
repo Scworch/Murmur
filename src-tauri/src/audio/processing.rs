@@ -5,6 +5,10 @@ use rubato::{
 };
 use std::{
     collections::VecDeque,
+    sync::{
+        Arc,
+        atomic::{AtomicU64, Ordering},
+    },
     time::{Instant, SystemTime, UNIX_EPOCH},
 };
 
@@ -13,6 +17,7 @@ const FRAME_SAMPLES: usize = 512;
 const RESAMPLER_CHUNK: usize = 256;
 const MAX_SEGMENT_SAMPLES: usize = TARGET_RATE as usize * 30;
 const WAVEFORM_BUCKETS: usize = 48;
+static NEXT_SEGMENT_ID: AtomicU64 = AtomicU64::new(1);
 
 pub struct AudioProcessor {
     input_rate: u32,
@@ -230,7 +235,6 @@ struct SpeechSegmenter {
     segment: Vec<i16>,
     pre_roll: VecDeque<i16>,
     peak_probability: f32,
-    next_id: u64,
     completed: Option<AudioSegment>,
 }
 
@@ -244,7 +248,6 @@ impl SpeechSegmenter {
             post_roll_samples: settings.vad_post_roll_ms as usize * TARGET_RATE as usize / 1000,
             segment: Vec::with_capacity(MAX_SEGMENT_SAMPLES),
             pre_roll: VecDeque::with_capacity(TARGET_RATE as usize),
-            next_id: 1,
             ..Self::default()
         }
     }
@@ -319,7 +322,7 @@ impl SpeechSegmenter {
         let end_ms = self.segment_start.saturating_add(self.segment.len() as u64) * 1000
             / TARGET_RATE as u64;
         self.completed = Some(AudioSegment {
-            id: self.next_id,
+            id: NEXT_SEGMENT_ID.fetch_add(1, Ordering::Relaxed),
             start_ms,
             end_ms,
             duration_ms: end_ms.saturating_sub(start_ms),
@@ -329,8 +332,8 @@ impl SpeechSegmenter {
                 .duration_since(UNIX_EPOCH)
                 .unwrap_or_default()
                 .as_millis() as u64,
+            pcm_16khz: Arc::from(self.segment.clone()),
         });
-        self.next_id += 1;
         self.segment.clear();
         self.peak_probability = 0.0;
     }
@@ -367,6 +370,7 @@ fn waveform(samples: &[i16]) -> Vec<f32> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::sync::Arc;
 
     fn settings() -> AudioSettings {
         AudioSettings {
@@ -398,6 +402,24 @@ mod tests {
         assert_eq!(segment.start_ms, 0);
         assert_eq!(segment.duration_ms, 80);
         assert_eq!(segment.waveform.len(), WAVEFORM_BUCKETS);
+        assert_eq!(segment.pcm_16khz.len(), 1280);
+    }
+
+    #[test]
+    fn raw_pcm_is_excluded_from_the_serialized_ui_segment() {
+        let segment = AudioSegment {
+            id: 1,
+            start_ms: 0,
+            end_ms: 1,
+            duration_ms: 1,
+            speech_probability: 0.9,
+            waveform: vec![0.5],
+            completed_at_unix_ms: 1,
+            pcm_16khz: Arc::from([1_i16, 2_i16]),
+        };
+
+        let serialized = serde_json::to_value(segment).unwrap();
+        assert!(serialized.get("pcm16Khz").is_none());
     }
 
     #[test]

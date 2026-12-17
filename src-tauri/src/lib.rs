@@ -1,6 +1,7 @@
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 use tauri::Manager;
 
+mod asr;
 mod audio;
 #[cfg(windows)]
 mod resources;
@@ -34,6 +35,7 @@ struct RuntimeStatus {
 fn get_runtime_status(
     status: tauri::State<'_, RuntimeStatus>,
     audio: tauri::State<'_, audio::AudioService>,
+    asr: tauri::State<'_, asr::AsrService>,
 ) -> RuntimeStatus {
     let mut current = status.inner().clone();
     current.microphone = match audio.list_devices() {
@@ -41,6 +43,11 @@ fn get_runtime_status(
             CapabilityStatus::not_configured("No input devices found")
         }
         Ok(_) => CapabilityStatus::ready("CPAL audio capture available"),
+        Err(error) => CapabilityStatus::not_configured(&error),
+    };
+    current.asr = match asr.status() {
+        Ok(asr_status) if asr_status.model_loaded => CapabilityStatus::ready(&asr_status.detail),
+        Ok(asr_status) => CapabilityStatus::not_configured(&asr_status.detail),
         Err(error) => CapabilityStatus::not_configured(&error),
     };
     current
@@ -145,6 +152,11 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             get_runtime_status,
+            asr::get_asr_status,
+            asr::get_asr_capabilities,
+            asr::download_asr_model,
+            asr::load_asr_model,
+            asr::unload_asr_model,
             audio::list_audio_devices,
             audio::get_audio_status,
             audio::start_audio_capture,
@@ -207,10 +219,18 @@ pub fn run() {
                 microphone: CapabilityStatus::not_configured("Checking input devices"),
                 tray: CapabilityStatus::ready("Active"),
                 global_shortcut: CapabilityStatus::ready("Ctrl+Shift+Space registered"),
-                asr: CapabilityStatus::not_configured("No local ASR model configured"),
+                asr: CapabilityStatus::not_configured("Whisper large-v3 Turbo is not downloaded."),
                 ai_runtime: CapabilityStatus::not_implemented("AI runtime not implemented"),
             });
-            app.manage(audio::AudioService::new());
+            let model_directory = app
+                .path()
+                .app_local_data_dir()?
+                .join("models")
+                .join("whisper");
+            let asr_service = asr::AsrService::new(app.handle().clone(), model_directory)
+                .map_err(std::io::Error::other)?;
+            app.manage(asr_service.clone());
+            app.manage(audio::AudioService::new(asr_service));
             #[cfg(windows)]
             app.manage(
                 resources::ResourceMonitor::start(app.handle().clone())
