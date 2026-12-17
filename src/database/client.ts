@@ -1,6 +1,6 @@
 import { invoke, isTauri } from '@tauri-apps/api/core'
 import Database from '@tauri-apps/plugin-sql'
-import type { ProjectRecord, ProjectTerm } from '../types'
+import type { ProjectRecord, ProjectTerm, ThoughtGenerationResult, ThoughtRecord } from '../types'
 
 let database: Database | null = null
 
@@ -179,6 +179,94 @@ export async function moveSessionToProject(sessionId: number, projectId: number 
     'UPDATE sessions SET project_id = ?, updated_at = ? WHERE id = ?',
     [projectId, new Date().toISOString(), sessionId],
   )
+}
+
+export async function listThoughtRecords(limit = 30): Promise<ThoughtRecord[]> {
+  const db = await initializeDatabase()
+  return db.select<ThoughtRecord[]>(
+    'SELECT thoughts.*, projects.name AS project_name FROM thoughts LEFT JOIN projects ON projects.id = thoughts.project_id ORDER BY thoughts.created_at DESC, thoughts.id DESC LIMIT ?',
+    [Math.min(100, Math.max(1, Math.trunc(limit)))],
+  )
+}
+
+export async function createThoughtRecord(
+  originalTranscript: string,
+  result: ThoughtGenerationResult,
+  projectId: number | null,
+  sessionId: number | null,
+): Promise<number> {
+  const db = await initializeDatabase()
+  const status = result.clarificationNeeded ? 'clarification_needed' : 'ready'
+  const saved = await db.execute(
+    'INSERT INTO thoughts (original_transcript, cleaned_thought, intent, requirements, constraints, generated_prompt, clarification_question, status, project_id, session_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+    [
+      originalTranscript,
+      result.cleanedThought,
+      result.intent,
+      JSON.stringify(result.requirements),
+      JSON.stringify(result.constraints),
+      result.generatedPrompt,
+      result.clarificationQuestion,
+      status,
+      projectId,
+      sessionId,
+    ],
+  )
+  return Number(saved.lastInsertId)
+}
+
+export async function updateThoughtCorrection(thoughtId: number, correction: string): Promise<void> {
+  const db = await initializeDatabase()
+  await db.execute(
+    'UPDATE thoughts SET user_corrections = ?, updated_at = datetime(?) WHERE id = ?',
+    [correction, new Date().toISOString(), thoughtId],
+  )
+}
+
+export interface ClarificationEntry {
+  question: string
+  answer: string
+  createdAt: string
+}
+
+export async function appendThoughtClarification(
+  thoughtId: number,
+  question: string,
+  answer: string,
+): Promise<void> {
+  const db = await initializeDatabase()
+  const rows = await db.select<Array<{ clarification_history: string }>>(
+    'SELECT clarification_history FROM thoughts WHERE id = ?',
+    [thoughtId],
+  )
+  if (!rows[0]) throw new Error('The thought record no longer exists.')
+  let history: ClarificationEntry[]
+  try {
+    const parsed: unknown = JSON.parse(rows[0].clarification_history)
+    if (!Array.isArray(parsed)) throw new Error('expected a list')
+    if (!parsed.every(isClarificationEntry)) {
+      throw new Error('one or more entries have an invalid shape')
+    }
+    history = parsed
+  } catch (reason) {
+    throw new Error(`The clarification history is invalid: ${String(reason)}`)
+  }
+  history.push({ question, answer, createdAt: new Date().toISOString() })
+  await db.execute(
+    'UPDATE thoughts SET clarification_history = ?, updated_at = datetime(?) WHERE id = ?',
+    [JSON.stringify(history), new Date().toISOString(), thoughtId],
+  )
+}
+
+function isClarificationEntry(value: unknown): value is ClarificationEntry {
+  return typeof value === 'object'
+    && value !== null
+    && 'question' in value
+    && 'answer' in value
+    && 'createdAt' in value
+    && typeof value.question === 'string'
+    && typeof value.answer === 'string'
+    && typeof value.createdAt === 'string'
 }
 
 export async function upsertTranscriptSegment(

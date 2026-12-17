@@ -4,6 +4,7 @@ import './App.css'
 import { Sidebar } from './components/Sidebar'
 import { HomePage } from './pages/HomePage'
 import { SessionsPage } from './pages/SessionsPage'
+import { ThoughtsPage } from './pages/ThoughtsPage'
 import { SettingsPage } from './pages/SettingsPage'
 import { ProjectsPage } from './pages/ProjectsPage'
 import { ResourceStatusBar } from './components/ResourceStatusBar'
@@ -259,6 +260,14 @@ function App() {
               />
             ) : null}
             {page === 'sessions' ? <SessionsPage /> : null}
+            {page === 'thoughts' ? (
+              <ThoughtsPage
+                activeProjectId={appSettings.activeProjectId}
+                settings={appSettings}
+                settingsLoaded={settingsLoaded}
+                isDesktopApp={isDesktopApp}
+              />
+            ) : null}
             {page === 'projects' ? (
               <ProjectsPage
                 activeProjectId={appSettings.activeProjectId}

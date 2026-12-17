@@ -11,6 +11,7 @@ mod llm;
 mod project_index;
 #[cfg(windows)]
 mod resources;
+mod thought;
 
 #[derive(Clone)]
 struct RecordingHotkeyState {
@@ -273,6 +274,33 @@ pub fn run() {
                 CREATE INDEX idx_sessions_project ON sessions(project_id);
               "#,
                         kind: tauri_plugin_sql::MigrationKind::Up,
+                    }, tauri_plugin_sql::Migration {
+                        version: 4,
+                        description: "store thought processing history",
+                        sql: r#"
+                CREATE TABLE thoughts (
+                  id INTEGER PRIMARY KEY AUTOINCREMENT,
+                  session_id INTEGER REFERENCES sessions(id) ON DELETE SET NULL,
+                  project_id INTEGER REFERENCES projects(id) ON DELETE SET NULL,
+                  original_transcript TEXT NOT NULL,
+                  cleaned_thought TEXT NOT NULL DEFAULT '',
+                  intent TEXT NOT NULL DEFAULT '',
+                  requirements TEXT NOT NULL DEFAULT '[]',
+                  constraints TEXT NOT NULL DEFAULT '[]',
+                  generated_prompt TEXT NOT NULL DEFAULT '',
+                  user_corrections TEXT NOT NULL DEFAULT '',
+                  clarification_history TEXT NOT NULL DEFAULT '[]',
+                  clarification_question TEXT,
+                  status TEXT NOT NULL DEFAULT 'ready',
+                  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+                  updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+                );
+                CREATE INDEX idx_thoughts_project_created
+                  ON thoughts(project_id, created_at DESC);
+                CREATE INDEX idx_thoughts_session
+                  ON thoughts(session_id);
+              "#,
+                        kind: tauri_plugin_sql::MigrationKind::Up,
                     }],
                 )
                 .build(),
@@ -346,6 +374,8 @@ pub fn run() {
             project_index::index_project,
             project_index::write_project_terms,
             project_index::read_project_terms,
+            thought::process_thought,
+            thought::cancel_thought_generation,
             llm::discover_llm_models,
             llm::get_llm_model_details,
             llm::load_llm_model,

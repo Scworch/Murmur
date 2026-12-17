@@ -1,6 +1,6 @@
 # Murmur
 
-Murmur is a Windows desktop application for local speech capture and transcription. The application shell includes Home, Sessions, and Settings, persistent preferences, SQLite, native window controls, and a system tray. Audio capture, local voice activity detection, and Whisper transcription are implemented; AI processing is not.
+Murmur is a Windows desktop application for local speech capture, transcription, and turning spoken ideas into coding tasks with a local language model. The application includes Home, Sessions, Thoughts, Projects, and Settings, persistent preferences, SQLite, native window controls, and a system tray.
 
 ## Technology
 
@@ -20,7 +20,7 @@ The interface and microphone capture run without downloading the Whisper model. 
 
 ## Project structure
 
-- `src/pages` - Home, Sessions, and Settings screens
+- `src/pages` - Home, Sessions, Thoughts, Projects, and Settings screens
 - `src/components` - shared UI components
 - `src/database` - SQLite client and session queries
 - `src/configuration` - persistent application settings
@@ -28,6 +28,7 @@ The interface and microphone capture run without downloading the Whisper model. 
 - `src/types.ts` - shared frontend contracts
 - `src-tauri/src/lib.rs` - desktop core, Tauri commands, plugins, tray, and migration
 - `src-tauri/src/llm` - shared LLM provider contract, Ollama and llama.cpp adapters, GGUF scanning and verified catalog downloads
+- `src-tauri/src/thought.rs` - isolated transcript-to-task pipeline, relevant project context selection, streaming generation, and cancellation
 - `src-tauri/src/audio` - device enumeration, capture lifecycle, resampling, segmentation, and VAD
 - `src-tauri/src/asr` - shared provider interface, Whisper runtime, Qwen Python worker, model lifecycle, and transcription queue
 - `src-tauri/models` - bundled Silero ONNX model and its license
@@ -53,7 +54,13 @@ The local scanner reads GGUF headers and selected metadata from user-added folde
 
 The small recommended catalog is grouped by conservative memory tiers. Estimates include model weights, an approximate KV cache at the suggested context, and inference-engine overhead; actual requirements vary by architecture and runtime. Qwen3 model file sizes use the published GGUF catalog entries. Murmur's direct GGUF download verifies the host-reported SHA-256 and exact file size and checks available disk space before starting. Ollama pulls are managed by Ollama itself.
 
-Default generation values are temperature `0.2`, top-p `0.9`, and context `4096`; sampling controls are in Advanced Settings. Prompt construction from transcripts and generation workflows are not part of this stage.
+Default generation values are temperature `0.2`, top-p `0.9`, and context `4096`; sampling controls are in Advanced Settings. The Thoughts page uses the selected provider and model; for catalog models, the model's recommended context is used when the context setting remains at its default.
+
+## Thought processing
+
+The Thoughts page accepts typed speech or an unchanged transcript from a session. It requests a structured local-model result containing a cleaned thought, intent, explicit requirements and constraints, and a compact coding prompt. If a necessary detail is ambiguous, it records a clarification question instead of presenting a guessed task. Generation streams from Ollama or llama.cpp and can be cancelled.
+
+Original transcripts, cleaned thoughts, generated prompts, user-edited corrections, and clarification answers are stored as separate local SQLite fields/records. Re-generation creates a new history entry and does not replace earlier originals or corrections. Project context is limited to lexical matches from that project's summaries and glossary, plus up to five recent tasks from the same project; the full index and source files are not sent. Provider requests are restricted to loopback, so processing remains on the configured local runtime.
 
 ## Projects and codebase index
 

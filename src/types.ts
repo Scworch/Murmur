@@ -1,4 +1,4 @@
-export type Page = 'home' | 'sessions' | 'projects' | 'settings'
+export type Page = 'home' | 'sessions' | 'thoughts' | 'projects' | 'settings'
 export type LoadStatus = 'loading' | 'ready' | 'error' | 'unavailable'
 
 export type CapabilityState = 'ready' | 'notImplemented' | 'notConfigured'
@@ -131,6 +131,12 @@ export interface LlmDownloadProgress {
   }
 }
 
+export interface LlmGenerationOptions {
+  temperature: number
+  topP: number
+  contextLength: number
+}
+
 export interface AudioStatus {
   state: 'stopped' | 'starting' | 'capturing' | 'error'
   deviceName: string | null
@@ -255,4 +261,33 @@ export interface SessionTranscriptSegment {
   language: string | null
   is_final: number
   created_at: string
+}
+
+export interface ThoughtGenerationResult {
+  cleanedThought: string
+  intent: string
+  requirements: string[]
+  constraints: string[]
+  clarificationNeeded: boolean
+  clarificationQuestion: string | null
+  generatedPrompt: string
+}
+
+export interface ThoughtRecord {
+  id: number
+  session_id: number | null
+  project_id: number | null
+  project_name: string | null
+  original_transcript: string
+  cleaned_thought: string
+  intent: string
+  requirements: string
+  constraints: string
+  generated_prompt: string
+  user_corrections: string
+  clarification_history: string
+  clarification_question: string | null
+  status: 'ready' | 'clarification_needed'
+  created_at: string
+  updated_at: string
 }

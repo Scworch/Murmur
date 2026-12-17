@@ -8,6 +8,67 @@ const russianMessages: Record<string, string> = {
   Home: 'Главная',
   Sessions: 'Сессии',
   Projects: 'Проекты',
+  Thoughts: 'Мысли',
+  'SPEECH → INTENT → TASK': 'РЕЧЬ → НАМЕРЕНИЕ → ЗАДАЧА',
+  'Turn a spoken idea into a compact task without losing its original meaning.':
+    'Преобразуйте разговорную мысль в краткую задачу, сохранив исходный смысл.',
+  'Local model': 'Локальная модель',
+  'Project context': 'Контекст проекта',
+  'No active project context': 'Нет контекста активного проекта',
+  'Open the Murmur desktop app to process thoughts with your local model.':
+    'Откройте настольное приложение Murmur, чтобы обрабатывать мысли локальной моделью.',
+  'Original thought': 'Исходная мысль',
+  'Import from a session': 'Загрузить из сессии',
+  'Write or paste text': 'Напишите или вставьте текст',
+  'Original transcript is kept unchanged.': 'Исходная расшифровка не изменяется.',
+  'Paste a transcript or describe your idea as you would say it out loud…':
+    'Вставьте расшифровку или опишите идею так, как сказали бы её вслух…',
+  'Create coding task': 'Сформировать задачу для разработки',
+  'Choose a local LLM model in Settings to begin.':
+    'Чтобы начать, выберите локальную языковую модель в настройках.',
+  'Preparing project context…': 'Подготовка контекста проекта…',
+  'Cancelling generation…': 'Отмена генерации…',
+  'Generating a coding task with your local model…':
+    'Локальная модель формирует задачу для разработки…',
+  Cancel: 'Отменить',
+  'Generation cancelled. Your original transcript was kept.':
+    'Генерация отменена. Исходная расшифровка сохранена.',
+  'The generation has already finished.': 'Генерация уже завершилась.',
+  'The result was generated but could not be saved to history:':
+    'Результат сформирован, но не удалось сохранить его в историю:',
+  '02 / RESULT': '02 / РЕЗУЛЬТАТ',
+  '01 / SOURCE': '01 / ИСХОДНЫЙ ТЕКСТ',
+  'LOCAL HISTORY': 'ЛОКАЛЬНАЯ ИСТОРИЯ',
+  'Structured task': 'Структурированная задача',
+  'Needs clarification': 'Нужно уточнение',
+  'Ready to use': 'Готово к использованию',
+  'Original transcript': 'Исходная расшифровка',
+  'Cleaned thought': 'Очищенная мысль',
+  Intent: 'Намерение',
+  Requirements: 'Требования',
+  Constraints: 'Ограничения',
+  'One detail is still unclear': 'Осталось уточнить одну деталь',
+  'Record an answer for this clarification': 'Запишите ответ на уточнение',
+  'Save answer': 'Сохранить ответ',
+  'Clarification saved in this thought’s history.':
+    'Ответ добавлен в историю этой мысли.',
+  'Could not read the clarification history.':
+    'Не удалось прочитать историю уточнений.',
+  'Generated prompt': 'Сформированный промпт',
+  'Edit freely; your correction is stored separately.':
+    'Редактируйте текст: исправление сохранится отдельно.',
+  'Save correction': 'Сохранить исправление',
+  'Your correction was saved separately from the generated prompt.':
+    'Исправление сохранено отдельно от сформированного промпта.',
+  'Copy prompt': 'Копировать промпт',
+  Copied: 'Скопировано',
+  'Could not copy the prompt:': 'Не удалось скопировать промпт:',
+  'Restore generated prompt': 'Восстановить исходный промпт',
+  'Showing the original generated prompt.': 'Показан исходный сформированный промпт.',
+  'Recent tasks': 'Недавние задачи',
+  'Your processed thoughts will appear here.':
+    'Обработанные мысли появятся здесь.',
+  'Loading thought history…': 'Загрузка истории мыслей…',
   'Keep project history and codebase knowledge separate on this device.':
     'История работы и знания о кодовой базе каждого проекта хранятся отдельно на этом устройстве.',
   'Active project': 'Активный проект',

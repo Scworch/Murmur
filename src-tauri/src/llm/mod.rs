@@ -170,6 +170,10 @@ pub fn generate_llm_text(
     create_provider(provider, &endpoint)?.generate(&model, &prompt, &options)
 }
 
+pub(crate) fn validate_local_endpoint(endpoint: &str) -> Result<String, String> {
+    provider::validate_local_endpoint(endpoint)
+}
+
 #[tauri::command]
 pub fn get_model_storage_status(directory: String) -> Result<ModelStorageStatus, String> {
     let path = PathBuf::from(directory.trim());

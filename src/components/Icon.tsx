@@ -1,6 +1,6 @@
-import { FolderKanban, History, House, Mic, Settings2, Square, type LucideIcon } from 'lucide-react'
+import { FolderKanban, History, House, Lightbulb, Mic, Settings2, Square, type LucideIcon } from 'lucide-react'
 
-type IconName = 'home' | 'sessions' | 'projects' | 'settings' | 'record' | 'stop'
+type IconName = 'home' | 'sessions' | 'thoughts' | 'projects' | 'settings' | 'record' | 'stop'
 
 interface IconProps {
   name: IconName
@@ -10,6 +10,7 @@ interface IconProps {
 const icons: Record<IconName, LucideIcon> = {
   home: House,
   sessions: History,
+  thoughts: Lightbulb,
   projects: FolderKanban,
   settings: Settings2,
   record: Mic,
