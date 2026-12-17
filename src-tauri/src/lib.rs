@@ -92,6 +92,9 @@ fn restore_main_window<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
 
 pub fn run() {
     tauri::Builder::default()
+        .plugin(tauri_plugin_single_instance::init(|app, _, _| {
+            restore_main_window(app);
+        }))
         .plugin(
             tauri_plugin_sql::Builder::default()
                 .add_migrations(
@@ -170,7 +173,8 @@ pub fn run() {
             let show = MenuItem::with_id(app, "show", "Open Murmur", true, None::<&str>)?;
             let quit = MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?;
             let menu = Menu::with_items(app, &[&show, &quit])?;
-            let tray_icon = tauri::image::Image::from_bytes(include_bytes!("../icons/icon.png"))?;
+            let tray_icon =
+                tauri::image::Image::from_bytes(include_bytes!("../icons/native-icon.png"))?;
             let tray_app = app.handle().clone();
             TrayIconBuilder::new()
                 .icon(tray_icon)
@@ -198,7 +202,7 @@ pub fn run() {
 
             if let Some(window) = app.get_webview_window("main") {
                 window.set_icon(tauri::image::Image::from_bytes(include_bytes!(
-                    "../icons/icon.png"
+                    "../icons/native-icon.png"
                 ))?)?;
                 let window_to_hide = window.clone();
                 window.on_window_event(move |event| {

@@ -94,7 +94,7 @@ fn monitor_resources(app: AppHandle, stop: Arc<AtomicBool>) {
 
         let gpu_percent = match gpu_counter.as_mut() {
             Some(counter) => match counter.collect_for_processes(&pids) {
-                Ok(percent) => Some(percent),
+                Ok(percent) => percent,
                 Err(error) => {
                     log::warn!("Could not read GPU utilization: {error}");
                     gpu_counter = None;
@@ -214,9 +214,10 @@ mod gpu {
     use std::{collections::HashSet, mem::size_of, slice};
     use windows::{
         Win32::System::Performance::{
-            PDH_CSTATUS_NEW_DATA, PDH_CSTATUS_VALID_DATA, PDH_FMT_COUNTERVALUE_ITEM_W,
-            PDH_FMT_DOUBLE, PDH_HCOUNTER, PDH_HQUERY, PDH_MORE_DATA, PdhAddEnglishCounterW,
-            PdhCloseQuery, PdhCollectQueryData, PdhGetFormattedCounterArrayW, PdhOpenQueryW,
+            PDH_CSTATUS_INVALID_DATA, PDH_CSTATUS_NEW_DATA, PDH_CSTATUS_VALID_DATA,
+            PDH_FMT_COUNTERVALUE_ITEM_W, PDH_FMT_DOUBLE, PDH_HCOUNTER, PDH_HQUERY, PDH_MORE_DATA,
+            PdhAddEnglishCounterW, PdhCloseQuery, PdhCollectQueryData,
+            PdhGetFormattedCounterArrayW, PdhOpenQueryW,
         },
         core::w,
     };
@@ -257,7 +258,7 @@ mod gpu {
             Ok(Self { query, counter })
         }
 
-        pub fn collect_for_processes(&self, pids: &HashSet<u32>) -> Result<f32, String> {
+        pub fn collect_for_processes(&self, pids: &HashSet<u32>) -> Result<Option<f32>, String> {
             let collect_status = unsafe { PdhCollectQueryData(self.query) };
             if collect_status != 0 {
                 return Err(format!(
@@ -280,7 +281,7 @@ mod gpu {
                 return Err(format!("Could not size GPU counters ({size_status:#x})."));
             }
             if item_count == 0 || buffer_bytes == 0 {
-                return Ok(0.0);
+                return Ok(Some(0.0));
             }
 
             let word_count = (buffer_bytes as usize).div_ceil(size_of::<u64>());
@@ -294,6 +295,9 @@ mod gpu {
                     Some(buffer.as_mut_ptr().cast::<PDH_FMT_COUNTERVALUE_ITEM_W>()),
                 )
             };
+            if read_status == PDH_CSTATUS_INVALID_DATA {
+                return Ok(None);
+            }
             if read_status != 0 {
                 return Err(format!("Could not read GPU counters ({read_status:#x})."));
             }
@@ -319,7 +323,7 @@ mod gpu {
                 }
                 utilization += unsafe { item.FmtValue.Anonymous.doubleValue };
             }
-            Ok(utilization.clamp(0.0, 100.0) as f32)
+            Ok(Some(utilization.clamp(0.0, 100.0) as f32))
         }
     }
 
@@ -339,6 +343,27 @@ mod gpu {
     #[cfg(test)]
     mod tests {
         use super::process_id_from_instance;
+
+        #[test]
+        #[ignore = "Requires Windows GPU Engine performance counters."]
+        fn reads_gpu_engine_counters_for_current_process() {
+            let counter = super::GpuEngineCounter::new().expect("GPU counters should initialize");
+            let processes = std::collections::HashSet::from([std::process::id()]);
+            let mut sample = None;
+            for _ in 0..3 {
+                sample = counter
+                    .collect_for_processes(&processes)
+                    .expect("GPU counters should return a sample");
+                if sample.is_some() {
+                    break;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(100));
+            }
+            let utilization = sample.expect("GPU counters should become valid after startup");
+
+            assert!((0.0..=100.0).contains(&utilization));
+            println!("Current-process GPU Engine utilization: {utilization:.1}%");
+        }
 
         #[test]
         fn parses_windows_gpu_engine_process_ids() {

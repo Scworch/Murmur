@@ -931,21 +931,26 @@
   gap: 25px;
 }
 
+.settings-page {
+  --settings-divider: #202b36;
+  --settings-section-divider: #405566;
+}
+
 .settings-main {
   min-width: 0;
-  border-top: 1px solid var(--line);
+  border-top: 1px solid var(--settings-section-divider);
 }
 
 .settings-section {
   min-width: 0;
   padding: 20px 0 16px;
-  border-bottom: 1px solid var(--line);
+  border-bottom: 1px solid var(--settings-section-divider);
 }
 
 .settings-application {
   padding: 20px 0 0 22px;
-  border-top: 1px solid var(--line);
-  border-left: 1px solid var(--line);
+  border-top: 1px solid var(--settings-section-divider);
+  border-left: 1px solid var(--settings-section-divider);
 }
 
 .settings-section-heading {
@@ -971,7 +976,6 @@
 .settings-controls {
   display: flex;
   flex-direction: column;
-  border-top: 1px solid var(--line);
 }
 
 .settings-control-row {
@@ -981,8 +985,10 @@
   align-items: center;
   gap: 14px;
   padding: 13px 0;
-  border-bottom: 1px solid var(--line);
+  border-bottom: 1px solid var(--settings-divider);
 }
+
+.settings-control-row:last-child { border-bottom: 0; }
 
 .settings-control-copy {
   display: flex;
@@ -1144,7 +1150,7 @@
 .settings-subsection-heading {
   margin-top: 18px;
   padding-top: 17px;
-  border-top: 1px solid var(--line);
+  border-top: 1px solid var(--settings-section-divider);
 }
 
 .settings-row {
@@ -1154,7 +1160,7 @@
   align-items: start;
   gap: 14px;
   padding: 13px 0;
-  border-bottom: 1px solid var(--line);
+  border-bottom: 1px solid var(--settings-divider);
 }
 
 .settings-row:last-child { border-bottom: 0; }
