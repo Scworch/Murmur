@@ -4,6 +4,7 @@ import type {
   AsrCapabilities,
   AsrProviderKind,
   AsrStatus,
+  AsrStorageStatus,
   AudioDevice,
   AudioStatus,
   BuildInfo,
@@ -12,6 +13,13 @@ import type {
 import { StatusChip, type StatusTone } from '../components/StatusChip'
 import { LlmSettingsSection } from '../components/LlmSettingsSection'
 import { useTranslate } from '../i18n'
+import {
+  chooseAsrModelDirectory,
+  deleteAsrModel,
+  getAsrStorageStatus,
+  setAsrModelDirectory,
+  verifyAsrModel,
+} from '../commands/asr'
 import {
   configureWindowBehavior,
   getStartWithWindows,
@@ -133,6 +141,9 @@ export function SettingsPage({
 }: SettingsPageProps) {
   const t = useTranslate()
   const [startupError, setStartupError] = useState<string | null>(null)
+  const [asrStorageStatus, setAsrStorageStatus] = useState<AsrStorageStatus | null>(null)
+  const [modelManagementError, setModelManagementError] = useState<string | null>(null)
+  const [modelManagementBusy, setModelManagementBusy] = useState(false)
   useEffect(() => {
     if (!isDesktopApp) return
     let active = true
@@ -161,6 +172,35 @@ export function SettingsPage({
       active = false
     }
   }, [isDesktopApp, settings.closeToTray, settings.minimizeToTray])
+
+  useEffect(() => {
+    if (!isDesktopApp) return
+    let active = true
+    void getAsrStorageStatus()
+      .then((status) => {
+        if (active) setAsrStorageStatus(status)
+      })
+      .catch((reason: unknown) => {
+        if (active) setModelManagementError(reason instanceof Error ? reason.message : String(reason))
+      })
+    return () => {
+      active = false
+    }
+  }, [asrStatus.modelPath, isDesktopApp])
+
+  const runModelManagementAction = async (action: () => Promise<unknown>) => {
+    setModelManagementBusy(true)
+    setModelManagementError(null)
+    try {
+      await action()
+      const storage = await getAsrStorageStatus()
+      setAsrStorageStatus(storage)
+    } catch (reason) {
+      setModelManagementError(reason instanceof Error ? reason.message : String(reason))
+    } finally {
+      setModelManagementBusy(false)
+    }
+  }
   const capturing = audioStatus.state === 'capturing'
   const selectedDeviceExists = audioDevices.some((device) => device.id === settings.microphone)
   const asrBusy = asrStatus.state === 'downloading'
@@ -173,6 +213,28 @@ export function SettingsPage({
     ? `${(asrCapabilities.modelSizeBytes / 1_073_741_824).toFixed(2)} GiB`
     : asrStatus.provider === 'qwen3' ? '4.37 GiB' : '1.51 GiB'
   const modelSizeLabel = t('about {size}').replace('{size}', modelSize)
+  const freeStorageLabel = asrStorageStatus
+    ? `${(asrStorageStatus.freeBytes / 1_073_741_824).toFixed(1)} GiB`
+    : t('Checking…')
+
+  const chooseModelStorage = () => runModelManagementAction(async () => {
+    const directory = await chooseAsrModelDirectory()
+    if (directory === null) return
+    await setAsrModelDirectory(directory)
+    onSettingsChange({ asrModelDirectory: directory })
+  })
+
+  const resetModelStorage = () => runModelManagementAction(async () => {
+    await setAsrModelDirectory(null)
+    onSettingsChange({ asrModelDirectory: '' })
+  })
+
+  const verifySelectedModel = () => runModelManagementAction(verifyAsrModel)
+
+  const deleteSelectedModel = () => {
+    if (!window.confirm(t('Delete the downloaded ASR model files?'))) return
+    void runModelManagementAction(deleteAsrModel)
+  }
 
   return (
     <div className="page settings-page" data-debug-name="Page / Settings / Workspace">
@@ -192,6 +254,7 @@ export function SettingsPage({
       {runtimeError ? <p className="inline-error" role="alert">{t('Runtime status unavailable')}: {t(runtimeError)}</p> : null}
       {audioError ? <p className="inline-error" role="alert">{t(audioError)}</p> : null}
       {asrError ? <p className="inline-error" role="alert">{t(asrError)}</p> : null}
+      {modelManagementError ? <p className="inline-error" role="alert">{t(modelManagementError)}</p> : null}
 
       <div className="settings-layout">
         <div className="settings-main">
@@ -394,6 +457,33 @@ export function SettingsPage({
               </AudioSettingRow>
 
               <AudioSettingRow
+                label="Model storage"
+                detail={t('Free space: {space}').replace('{space}', freeStorageLabel)}
+              >
+                <div className="asr-model-actions">
+                  <code className="settings-model-path">
+                    {asrStorageStatus?.directory ?? t('Checking model storage')}
+                  </code>
+                  <button
+                    type="button"
+                    className="refresh-devices-button"
+                    disabled={!isDesktopApp || modelManagementBusy || asrBusy || asrStatus.modelLoaded}
+                    onClick={() => { void chooseModelStorage() }}
+                  >
+                    {t('Choose directory')}
+                  </button>
+                  <button
+                    type="button"
+                    className="refresh-devices-button"
+                    disabled={!isDesktopApp || modelManagementBusy || asrBusy || asrStatus.modelLoaded || !settings.asrModelDirectory}
+                    onClick={() => { void resetModelStorage() }}
+                  >
+                    {t('Use default')}
+                  </button>
+                </div>
+              </AudioSettingRow>
+
+              <AudioSettingRow
                 label="Download"
                 detail={t(asrStatus.detail)}
               >
@@ -443,6 +533,22 @@ export function SettingsPage({
                 detail={t(asrStatus.error ?? asrStatus.detail)}
               >
                 <div className="asr-model-actions">
+                  <button
+                    type="button"
+                    className="refresh-devices-button"
+                    disabled={!isDesktopApp || modelManagementBusy || asrBusy || !asrStatus.modelDownloaded || asrStatus.modelLoaded}
+                    onClick={() => { void verifySelectedModel() }}
+                  >
+                    {t('Verify files')}
+                  </button>
+                  <button
+                    type="button"
+                    className="refresh-devices-button"
+                    disabled={!isDesktopApp || modelManagementBusy || asrBusy || !asrStatus.modelDownloaded || asrStatus.modelLoaded}
+                    onClick={deleteSelectedModel}
+                  >
+                    {t('Delete model')}
+                  </button>
                   <button
                     type="button"
                     className="refresh-devices-button"

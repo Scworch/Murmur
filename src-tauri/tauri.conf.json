@@ -1,7 +1,7 @@
 {
   "$schema": "../node_modules/@tauri-apps/cli/config.schema.json",
   "productName": "Murmur",
-  "version": "0.2.2",
+  "version": "0.2.3",
   "identifier": "com.murmur.desktop",
   "build": {
     "frontendDist": "../dist",
@@ -29,7 +29,12 @@
   },
   "bundle": {
     "active": true,
-    "targets": "all",
+    "targets": ["msi", "nsis"],
+    "publisher": "Scworch",
+    "homepage": "https://github.com/Scworch/Murmur",
+    "category": "DeveloperTool",
+    "shortDescription": "Local voice-to-task workspace for coding",
+    "longDescription": "Capture speech, transcribe it locally, and turn ideas into coding tasks with local AI models.",
     "icon": [
       "icons/32x32.png",
       "icons/128x128.png",

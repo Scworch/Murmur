@@ -1,10 +1,10 @@
 [package]
 name = "murmur"
-version = "0.2.2"
-description = "A Tauri App"
-authors = ["you"]
+version = "0.2.3"
+description = "Local voice capture, transcription, and coding task creation"
+authors = ["Scworch"]
 license = ""
-repository = ""
+repository = "https://github.com/Scworch/Murmur"
 edition = "2024"
 rust-version = "1.92"
 
@@ -40,6 +40,8 @@ ignore = "0.4"
 globset = "0.4"
 reqwest = { version = "0.13.5", default-features = false, features = ["json", "stream"] }
 tokio = { version = "1", features = ["macros", "sync"] }
+flate2 = "1"
+tar = "0.4"
 zip = { version = "2.4.2", default-features = false, features = ["deflate"] }
 
 [target."cfg(windows)".dependencies]

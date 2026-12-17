@@ -44,6 +44,11 @@ export interface AsrStatus {
   error: string | null
 }
 
+export interface AsrStorageStatus {
+  directory: string
+  freeBytes: number
+}
+
 export interface TranscriptUpdate {
   segmentId: number
   startMs: number
@@ -64,6 +69,7 @@ export interface AppSettings {
   recordingMode: 'Always Listening' | 'Push to talk'
   pushToTalkToggle: boolean
   asrProvider: AsrProviderKind
+  asrModelDirectory: string
   asrBackend: AsrBackend
   llmProvider: LlmProviderKind
   llmEndpoint: string

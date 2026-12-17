@@ -2,6 +2,14 @@
 
 Murmur is a Windows desktop application for local speech capture, transcription, and turning spoken ideas into coding tasks with a local language model. The application includes Home, Sessions, Thoughts, Projects, and Settings, persistent preferences, SQLite, native window controls, and a system tray.
 
+Release and usage documentation:
+
+- [Installation](INSTALLATION.md)
+- [User guide](USER_GUIDE.md)
+- [Troubleshooting](TROUBLESHOOTING.md)
+- [Architecture](ARCHITECTURE.md)
+- [ASR providers](ASR.md)
+
 ## Technology
 
 - Tauri 2
@@ -42,7 +50,7 @@ Audio segments are converted to PCM 16 kHz mono and held in memory for local tra
 
 Whisper large-v3 Turbo is downloaded only after the user requests it in Settings. It is stored under the user's local application data directory, verified against the pinned Hugging Face file size and SHA-256, and is not included in Git or the application installer. HTTPS downloads use Rustls with an explicit `ring` provider. The runtime uses CUDA when the Windows build, NVIDIA driver, and cuBLAS runtime are available. cuBLAS is delay-loaded so the app still starts without the CUDA Toolkit runtime; the automatic backend then falls back to CPU. Russian and English use automatic language detection. Preliminary callback text is marked separately and replaced by the finalized segment result.
 
-Qwen3-ASR-1.7B is an optional independent provider. Selecting it and choosing **Download model** lazily creates an isolated Python environment under Murmur's local application data, installs the official `qwen-asr` Transformers backend and a CUDA-enabled PyTorch runtime when an NVIDIA driver is present (otherwise CPU PyTorch), then downloads the model. The Python worker is not started at application launch. It receives JSON Lines control messages and length-prefixed PCM bytes over private stdin/stdout pipes; it does not open an HTTP server or write audio to disk. Segments are transcribed sequentially and published as final results; the Transformers backend is not treated as a streaming API. Models and Python packages remain outside the repository and installer. `Auto` uses CUDA when the worker reports it available and falls back to CPU if CUDA model loading fails. The worker is stopped when switching providers, keeping only one heavy model resident by default. Offline inference uses the already-downloaded local model and installed Python packages. The worker appears in the process resource details, including RAM and per-process GPU memory when Windows exposes it.
+Qwen3-ASR-1.7B is an optional independent provider. Selecting it and choosing **Download model** lazily installs an app-local Python 3.12 runtime when one is not already present, creates an isolated environment under Murmur's local application data, installs the official `qwen-asr` Transformers backend and PyTorch, then downloads a pinned model revision. The standalone Python archive and model weight shards are checked against SHA-256 digests. CUDA PyTorch is selected when an NVIDIA driver is detected; installation or model-load failures can fall back to CPU. The Python worker is not started at application launch. It receives JSON Lines control messages and length-prefixed PCM bytes over private stdin/stdout pipes; it does not open an HTTP server or write audio to disk. Segments are transcribed sequentially and published as final results; the Transformers backend is not treated as a streaming API. Models, Python, and Python packages remain outside the repository and installer. The worker is stopped when switching providers, keeping only one heavy model resident by default. Offline inference uses the already-downloaded local model and installed Python packages. The worker appears in the process resource details, including RAM and per-process GPU memory when Windows exposes it.
 
 The bundled Silero model is from the [official Silero VAD repository](https://github.com/snakers4/silero-vad), pinned to commit `446da2ad95fc90d67a3b12e12ea3f5410b9b3ec4` and licensed under MIT; see `src-tauri/models/LICENSE-silero-vad.txt`.
 
@@ -93,7 +101,7 @@ npm run tauri:dev
 npm run tauri:build
 ```
 
-Windows builds enable the CUDA backend and require Visual Studio 2022 C++ Build Tools, a CUDA Toolkit with its Visual Studio integration, and LLVM/libclang for Whisper bindings. When multiple Visual Studio generations are installed, select the VS 2022 CMake generator:
+Windows builds enable the CUDA backend and require Visual Studio 2022 C++ Build Tools, a CUDA Toolkit with its Visual Studio integration, and LLVM/libclang for Whisper bindings. These are build-machine prerequisites, not application installer contents. When multiple Visual Studio generations are installed, select the VS 2022 CMake generator:
 
 ```powershell
 $env:LIBCLANG_PATH = 'C:\Program Files\LLVM\bin'
@@ -106,3 +114,5 @@ Frontend-only build:
 ```powershell
 npm run build
 ```
+
+The Windows production build outputs MSI and NSIS installers. The installer does not bundle ASR/LLM weights, Python packages, or Ollama/llama.cpp model caches. See [INSTALLATION.md](INSTALLATION.md) for runtime requirements and [ASR.md](ASR.md) for model storage and offline preparation.

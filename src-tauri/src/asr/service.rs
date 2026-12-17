@@ -3,10 +3,11 @@ use super::{
         AsrBackend, AsrCapabilities, AsrProvider, AsrProviderKind, AsrState, AsrStatus,
         TranscriptUpdate,
     },
-    qwen::{QwenProvider, qwen_model_is_downloaded},
+    qwen::{QwenProvider, qwen_model_is_downloaded, verify_qwen_model_integrity},
     whisper::WhisperProvider,
 };
 use crate::audio::AudioSegment;
+use serde::Serialize;
 use sha2::{Digest, Sha256};
 use std::{
     ffi::OsString,
@@ -31,8 +32,16 @@ const MODEL_DOWNLOAD_URL: &str = "https://huggingface.co/ggerganov/whisper.cpp/r
 const MAX_QUEUED_SEGMENTS: usize = 4;
 const DOWNLOAD_BUFFER_SIZE: usize = 1024 * 1024;
 
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AsrStorageStatus {
+    directory: String,
+    free_bytes: u64,
+}
+
 enum WorkerMessage {
     SelectProvider(AsrProviderKind),
+    SetModelDirectory(PathBuf),
     DownloadModel,
     CancelDownload,
     LoadModel(AsrBackend),
@@ -44,8 +53,8 @@ enum WorkerMessage {
 struct AsrServiceInner {
     sender: Sender<WorkerMessage>,
     app: AppHandle,
-    model_path: PathBuf,
-    qwen_model_path: PathBuf,
+    model_directory: Mutex<PathBuf>,
+    default_model_directory: PathBuf,
     qwen_runtime_path: PathBuf,
     selected_provider: Mutex<AsrProviderKind>,
     status: Arc<Mutex<AsrStatus>>,
@@ -86,20 +95,23 @@ pub struct AsrService {
 }
 
 impl AsrService {
-    pub fn new(app: AppHandle, model_directory: PathBuf) -> Result<Self, String> {
+    pub fn new(
+        app: AppHandle,
+        model_directory: PathBuf,
+        qwen_runtime_path: PathBuf,
+    ) -> Result<Self, String> {
         fs::create_dir_all(&model_directory)
             .map_err(|error| format!("Could not create the local model directory: {error}"))?;
-        let model_path = model_directory.join(MODEL_FILENAME);
+        let model_directory = model_directory
+            .canonicalize()
+            .map_err(|error| format!("Could not resolve the local model directory: {error}"))?;
+        let whisper_directory = model_directory.join("whisper");
+        fs::create_dir_all(&whisper_directory)
+            .map_err(|error| format!("Could not create the Whisper model directory: {error}"))?;
+        let model_path = whisper_directory.join(MODEL_FILENAME);
+        ensure_model_path_within_root(&model_path, &model_directory)?;
+        ensure_model_path_within_root(&model_directory.join("qwen3-asr-1.7b"), &model_directory)?;
         let model_downloaded = model_file_has_expected_size(&model_path);
-        let qwen_model_path = model_directory
-            .parent()
-            .unwrap_or(&model_directory)
-            .join("qwen3-asr-1.7b");
-        let qwen_runtime_path = model_directory
-            .parent()
-            .unwrap_or(&model_directory)
-            .join("runtimes")
-            .join("qwen-asr");
         let status = Arc::new(Mutex::new(initial_status(
             AsrProviderKind::Whisper,
             &model_path,
@@ -116,8 +128,7 @@ impl AsrService {
         let worker_status = Arc::clone(&status);
         let worker_queue = Arc::clone(&queued_segments);
         let worker_shutdown = Arc::clone(&shutdown);
-        let worker_model_path = model_path.clone();
-        let worker_qwen_model_path = qwen_model_path.clone();
+        let worker_model_directory = model_directory.clone();
         let worker_qwen_runtime_path = qwen_runtime_path.clone();
         let worker_downloading = Arc::new(AtomicBool::new(false));
         let cancel_download = Arc::new(AtomicBool::new(false));
@@ -130,8 +141,7 @@ impl AsrService {
                     receiver,
                     worker_status,
                     worker_queue,
-                    worker_model_path,
-                    worker_qwen_model_path,
+                    worker_model_directory,
                     worker_qwen_runtime_path,
                     worker_downloading_flag,
                     worker_shutdown,
@@ -143,8 +153,8 @@ impl AsrService {
             inner: Arc::new(AsrServiceInner {
                 sender,
                 app,
-                model_path,
-                qwen_model_path,
+                model_directory: Mutex::new(model_directory.clone()),
+                default_model_directory: model_directory,
                 qwen_runtime_path,
                 selected_provider: Mutex::new(AsrProviderKind::Whisper),
                 status,
@@ -165,6 +175,250 @@ impl AsrService {
             .lock()
             .map(|status| status.clone())
             .map_err(|_| "ASR status lock is unavailable.".to_string())
+    }
+
+    pub fn storage_status(&self) -> Result<AsrStorageStatus, String> {
+        let directory = self
+            .inner
+            .model_directory
+            .lock()
+            .map_err(|_| "ASR model directory lock is unavailable.".to_string())?
+            .clone();
+        let free_bytes = fs2::available_space(&directory)
+            .map_err(|error| format!("Could not check free model storage space: {error}"))?;
+        Ok(AsrStorageStatus {
+            directory: directory.display().to_string(),
+            free_bytes,
+        })
+    }
+
+    fn model_paths(&self) -> Result<(PathBuf, PathBuf), String> {
+        let directory = self
+            .inner
+            .model_directory
+            .lock()
+            .map_err(|_| "ASR model directory lock is unavailable.".to_string())?
+            .clone();
+        Ok((
+            directory.join("whisper").join(MODEL_FILENAME),
+            directory.join("qwen3-asr-1.7b"),
+        ))
+    }
+
+    pub fn set_model_directory(&self, directory: Option<PathBuf>) -> Result<AsrStatus, String> {
+        if self.inner.downloading.load(Ordering::Acquire)
+            || self.inner.queued_segments.load(Ordering::Acquire) > 0
+        {
+            return Err(
+                "Wait for the current model operation to finish before changing model storage."
+                    .to_string(),
+            );
+        }
+        let mut status = self
+            .inner
+            .status
+            .lock()
+            .map_err(|_| "ASR status lock is unavailable.".to_string())?;
+        if status.model_loaded
+            || matches!(
+                status.state,
+                AsrState::Downloading | AsrState::Loading | AsrState::Transcribing
+            )
+        {
+            return Err(
+                "Unload the ASR model and wait for current operations before changing model storage."
+                    .to_string(),
+            );
+        }
+
+        let directory = directory.unwrap_or_else(|| self.inner.default_model_directory.clone());
+        fs::create_dir_all(&directory)
+            .map_err(|error| format!("Could not create the selected model directory: {error}"))?;
+        let directory = directory
+            .canonicalize()
+            .map_err(|error| format!("Could not resolve the selected model directory: {error}"))?;
+        fs::create_dir_all(directory.join("whisper"))
+            .map_err(|error| format!("Could not create the Whisper model directory: {error}"))?;
+        ensure_model_path_within_root(&directory.join("whisper").join(MODEL_FILENAME), &directory)?;
+        ensure_model_path_within_root(&directory.join("qwen3-asr-1.7b"), &directory)?;
+        *self
+            .inner
+            .model_directory
+            .lock()
+            .map_err(|_| "ASR model directory lock is unavailable.".to_string())? =
+            directory.clone();
+        self.inner
+            .sender
+            .send(WorkerMessage::SetModelDirectory(directory))
+            .map_err(|error| {
+                format!("Could not update the ASR worker's model directory: {error}")
+            })?;
+
+        let (whisper_path, qwen_path) = match self.model_paths() {
+            Ok(paths) => paths,
+            Err(error) => return Err(error),
+        };
+        let (path, downloaded, model_size) = match status.provider {
+            AsrProviderKind::Whisper => (
+                whisper_path.clone(),
+                model_file_has_expected_size(&whisper_path),
+                MODEL_SIZE_BYTES,
+            ),
+            AsrProviderKind::Qwen3 => (
+                qwen_path.clone(),
+                qwen_model_is_downloaded(&qwen_path),
+                QWEN_MODEL_SIZE_BYTES,
+            ),
+        };
+        status.model_path = path.display().to_string();
+        status.model_downloaded = downloaded;
+        status.downloaded_bytes = if downloaded { model_size } else { 0 };
+        status.total_bytes = Some(model_size);
+        status.detail = if downloaded {
+            "Model storage updated; the selected model is available.".to_string()
+        } else {
+            "Model storage updated; download the selected model to continue.".to_string()
+        };
+        status.error = None;
+        publish_status(&self.inner.app, &status);
+        Ok(status.clone())
+    }
+
+    pub fn delete_model(&self) -> Result<AsrStatus, String> {
+        if self.inner.downloading.load(Ordering::Acquire)
+            || self.inner.queued_segments.load(Ordering::Acquire) > 0
+        {
+            return Err(
+                "Wait for the current model operation to finish before deleting it.".to_string(),
+            );
+        }
+        let mut status = self
+            .inner
+            .status
+            .lock()
+            .map_err(|_| "ASR status lock is unavailable.".to_string())?;
+        if status.model_loaded
+            || matches!(
+                status.state,
+                AsrState::Downloading | AsrState::Loading | AsrState::Transcribing
+            )
+        {
+            return Err(
+                "Unload the ASR model and wait for current operations before deleting it."
+                    .to_string(),
+            );
+        }
+        let (whisper_path, qwen_path) = self.model_paths()?;
+        let (path, is_directory) = match status.provider {
+            AsrProviderKind::Whisper => (whisper_path, false),
+            AsrProviderKind::Qwen3 => (qwen_path, true),
+        };
+        let model_root = match self.inner.model_directory.lock() {
+            Ok(directory) => directory.clone(),
+            Err(_) => return Err("ASR model directory lock is unavailable.".to_string()),
+        };
+        ensure_model_path_within_root(&path, &model_root)?;
+        let metadata = fs::symlink_metadata(&path)
+            .map_err(|error| format!("Could not inspect the selected model files: {error}"))?;
+        if metadata.file_type().is_symlink() {
+            return Err("Murmur will not delete a model path that is a symbolic link.".to_string());
+        }
+        if is_directory {
+            if !metadata.is_dir() {
+                return Err("The Qwen model path is not a regular directory.".to_string());
+            }
+            if !path.join("config.json").is_file()
+                || !path.join("model.safetensors.index.json").is_file()
+            {
+                return Err(
+                    "Murmur will not delete a directory that is not a recognized Qwen model."
+                        .to_string(),
+                );
+            }
+            fs::remove_dir_all(&path)
+                .map_err(|error| format!("Could not delete the Qwen model files: {error}"))?;
+        } else {
+            if !metadata.is_file() {
+                return Err("The Whisper model path is not a regular file.".to_string());
+            }
+            fs::remove_file(&path)
+                .map_err(|error| format!("Could not delete the Whisper model file: {error}"))?;
+        }
+        status.model_downloaded = false;
+        status.downloaded_bytes = 0;
+        status.detail = "The selected ASR model was deleted.".to_string();
+        status.error = None;
+        publish_status(&self.inner.app, &status);
+        Ok(status.clone())
+    }
+
+    pub fn verify_installed_model(&self) -> Result<AsrStatus, String> {
+        if self.inner.downloading.load(Ordering::Acquire)
+            || self.inner.queued_segments.load(Ordering::Acquire) > 0
+        {
+            return Err(
+                "Wait for the current model operation to finish before verifying it.".to_string(),
+            );
+        }
+        let status = self
+            .inner
+            .status
+            .lock()
+            .map_err(|_| "ASR status lock is unavailable.".to_string())?;
+        if !status.model_downloaded || status.model_loaded {
+            return Err("Unload the model before verifying its files.".to_string());
+        }
+        if matches!(
+            status.state,
+            AsrState::Downloading | AsrState::Loading | AsrState::Transcribing
+        ) {
+            return Err(
+                "Wait for the current ASR operation to finish before verifying the model."
+                    .to_string(),
+            );
+        }
+        let provider = status.provider;
+        drop(status);
+
+        let (whisper_path, qwen_path) = match self.model_paths() {
+            Ok(paths) => paths,
+            Err(error) => {
+                self.inner.downloading.store(false, Ordering::Release);
+                return Err(error);
+            }
+        };
+        match provider {
+            AsrProviderKind::Whisper => {
+                let root = self
+                    .inner
+                    .model_directory
+                    .lock()
+                    .map_err(|_| "ASR model directory lock is unavailable.".to_string())?
+                    .clone();
+                ensure_model_path_within_root(&whisper_path, &root)?;
+                verify_installed_file(
+                    &whisper_path,
+                    MODEL_SIZE_BYTES,
+                    MODEL_SHA256,
+                    "Whisper large-v3 Turbo",
+                )?
+            }
+            AsrProviderKind::Qwen3 => {
+                let root = self
+                    .inner
+                    .model_directory
+                    .lock()
+                    .map_err(|_| "ASR model directory lock is unavailable.".to_string())?
+                    .clone();
+                ensure_model_path_within_root(&qwen_path, &root)?;
+                verify_qwen_model_integrity(&qwen_path)?
+            }
+        }
+        update_status(&self.inner.status, &self.inner.app, |current| {
+            current.detail = "Model files passed the SHA-256 integrity check.".to_string();
+            current.error = None;
+        });
+        self.status()
     }
 
     pub fn capabilities(&self) -> AsrCapabilities {
@@ -201,15 +455,16 @@ impl AsrService {
             );
         }
 
+        let (whisper_path, qwen_path) = self.model_paths()?;
         let (model_path, downloaded, model_size) = match provider {
             AsrProviderKind::Whisper => (
-                self.inner.model_path.clone(),
-                model_file_has_expected_size(&self.inner.model_path),
+                whisper_path.clone(),
+                model_file_has_expected_size(&whisper_path),
                 MODEL_SIZE_BYTES,
             ),
             AsrProviderKind::Qwen3 => (
-                self.inner.qwen_model_path.clone(),
-                qwen_model_is_downloaded(&self.inner.qwen_model_path),
+                qwen_path.clone(),
+                qwen_model_is_downloaded(&qwen_path),
                 QWEN_MODEL_SIZE_BYTES,
             ),
         };
@@ -361,6 +616,24 @@ impl AsrService {
                 self.inner.downloading.store(false, Ordering::Release);
                 return Err("Wait for the current ASR operation to finish.".to_string());
             }
+            let (whisper_path, qwen_path) = self.model_paths()?;
+            let (path, model_size, is_directory) = match status.provider {
+                AsrProviderKind::Whisper => (whisper_path, MODEL_SIZE_BYTES, false),
+                AsrProviderKind::Qwen3 => (qwen_path, QWEN_MODEL_SIZE_BYTES, true),
+            };
+            let model_root = match self.inner.model_directory.lock() {
+                Ok(directory) => directory.clone(),
+                Err(_) => {
+                    self.inner.downloading.store(false, Ordering::Release);
+                    return Err("ASR model directory lock is unavailable.".to_string());
+                }
+            };
+            if let Err(error) =
+                ensure_model_download_space(&path, &model_root, model_size, is_directory)
+            {
+                self.inner.downloading.store(false, Ordering::Release);
+                return Err(error);
+            }
             status.state = AsrState::Downloading;
             status.downloaded_bytes = 0;
             let (total_bytes, detail) = match status.provider {
@@ -379,13 +652,9 @@ impl AsrService {
             status.error = None;
             publish_status(&self.inner.app, &status);
         }
+        let selected_provider = status.provider;
         drop(status);
 
-        let selected_provider = *self
-            .inner
-            .selected_provider
-            .lock()
-            .map_err(|_| "ASR provider selection lock is unavailable.".to_string())?;
         if selected_provider == AsrProviderKind::Qwen3 {
             if let Err(error) = self.inner.sender.send(WorkerMessage::DownloadModel) {
                 self.inner.downloading.store(false, Ordering::Release);
@@ -396,12 +665,13 @@ impl AsrService {
             return self.status();
         }
 
-        let previous = self
-            .inner
-            .download_thread
-            .lock()
-            .map_err(|_| "ASR download thread lock is unavailable.".to_string())?
-            .take();
+        let previous = match self.inner.download_thread.lock() {
+            Ok(mut download_thread) => download_thread.take(),
+            Err(_) => {
+                self.inner.downloading.store(false, Ordering::Release);
+                return Err("ASR download thread lock is unavailable.".to_string());
+            }
+        };
         if let Some(previous) = previous {
             if previous.join().is_err() {
                 self.inner.downloading.store(false, Ordering::Release);
@@ -414,7 +684,13 @@ impl AsrService {
 
         let status = Arc::clone(&self.inner.status);
         let app = self.inner.app.clone();
-        let path = self.inner.model_path.clone();
+        let path = match self.model_paths() {
+            Ok((whisper_path, _)) => whisper_path,
+            Err(error) => {
+                self.inner.downloading.store(false, Ordering::Release);
+                return Err(error);
+            }
+        };
         let cancel = Arc::clone(&self.inner.cancel_download);
         let downloading = Arc::clone(&self.inner.downloading);
         let download_thread = thread::Builder::new()
@@ -548,6 +824,100 @@ fn model_file_has_expected_size(path: &Path) -> bool {
         .unwrap_or(false)
 }
 
+fn ensure_model_path_within_root(path: &Path, root: &Path) -> Result<(), String> {
+    let root = root
+        .canonicalize()
+        .map_err(|error| format!("Could not resolve the model storage directory: {error}"))?;
+    let parent = path
+        .parent()
+        .ok_or_else(|| "The selected model path has no parent directory.".to_string())?;
+    let parent = parent
+        .canonicalize()
+        .map_err(|error| format!("Could not resolve the selected model directory: {error}"))?;
+    if !parent.starts_with(&root) {
+        return Err(
+            "The selected model path resolves outside the model storage directory.".to_string(),
+        );
+    }
+    match fs::symlink_metadata(path) {
+        Ok(metadata) if metadata.file_type().is_symlink() => {
+            return Err("Murmur will not access a model path that is a symbolic link.".to_string());
+        }
+        Ok(_) => {}
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+        Err(error) => {
+            return Err(format!(
+                "Could not inspect the selected model path: {error}"
+            ));
+        }
+    }
+    Ok(())
+}
+
+fn ensure_model_download_space(
+    path: &Path,
+    model_root: &Path,
+    model_size: u64,
+    is_directory: bool,
+) -> Result<(), String> {
+    let parent = path
+        .parent()
+        .ok_or_else(|| "The selected model path has no parent directory.".to_string())?;
+    fs::create_dir_all(parent)
+        .map_err(|error| format!("Could not prepare the model directory: {error}"))?;
+    ensure_model_path_within_root(path, model_root)?;
+    if path.exists()
+        && if is_directory {
+            !path.is_dir()
+        } else {
+            !path.is_file()
+        }
+    {
+        return Err(if is_directory {
+            "The selected model path is not a regular directory.".to_string()
+        } else {
+            "The selected model path is not a regular file.".to_string()
+        });
+    }
+    let available = fs2::available_space(parent)
+        .map_err(|error| format!("Could not check free model storage space: {error}"))?;
+    let required = model_size.saturating_add(512 * 1024 * 1024);
+    if available < required {
+        return Err(format!(
+            "Not enough free space for the model: need {:.1} GiB including a safety margin; {:.1} GiB is available.",
+            required as f64 / 1_073_741_824.0,
+            available as f64 / 1_073_741_824.0
+        ));
+    }
+    Ok(())
+}
+
+fn verify_installed_file(
+    path: &Path,
+    expected_size: u64,
+    expected_sha256: &str,
+    label: &str,
+) -> Result<(), String> {
+    let mut file = File::open(path)
+        .map_err(|error| format!("Could not open the {label} model file: {error}"))?;
+    let mut hasher = Sha256::new();
+    let mut buffer = vec![0_u8; DOWNLOAD_BUFFER_SIZE];
+    let mut received = 0_u64;
+    loop {
+        let count = file
+            .read(&mut buffer)
+            .map_err(|error| format!("Could not verify the {label} model file: {error}"))?;
+        if count == 0 {
+            break;
+        }
+        received = received.saturating_add(count as u64);
+        hasher.update(&buffer[..count]);
+    }
+    let actual_sha256 = format!("{:x}", hasher.finalize());
+    verify_model_integrity(received, &actual_sha256, expected_size, expected_sha256)
+        .map_err(|error| format!("{label} model integrity check failed: {error}"))
+}
+
 #[allow(deprecated)]
 fn model_download_tls_crypto_provider() -> Arc<rustls::crypto::CryptoProvider> {
     // Avoid AWS-LC's AVX-512 entropy path on CPUs where AVX-512 is unavailable.
@@ -559,12 +929,13 @@ fn run_worker(
     receiver: Receiver<WorkerMessage>,
     status: Arc<Mutex<AsrStatus>>,
     queued_segments: Arc<AtomicUsize>,
-    model_path: PathBuf,
-    qwen_model_path: PathBuf,
+    model_directory: PathBuf,
     qwen_runtime_path: PathBuf,
     downloading: Arc<AtomicBool>,
     shutdown: Arc<AtomicBool>,
 ) {
+    let mut model_path = model_directory.join("whisper").join(MODEL_FILENAME);
+    let mut qwen_model_path = model_directory.join("qwen3-asr-1.7b");
     let mut active_kind = AsrProviderKind::Whisper;
     let mut active_model_path = model_path.clone();
     let mut provider: Box<dyn AsrProvider> = Box::new(WhisperProvider::new(Arc::clone(&shutdown)));
@@ -641,6 +1012,14 @@ fn run_worker(
                 let initial =
                     initial_status(kind, &active_model_path, model_downloaded, model_size);
                 update_status(&status, &app, |current| *current = initial);
+            }
+            WorkerMessage::SetModelDirectory(directory) => {
+                model_path = directory.join("whisper").join(MODEL_FILENAME);
+                qwen_model_path = directory.join("qwen3-asr-1.7b");
+                active_model_path = match active_kind {
+                    AsrProviderKind::Whisper => model_path.clone(),
+                    AsrProviderKind::Qwen3 => qwen_model_path.clone(),
+                };
             }
             WorkerMessage::DownloadModel => {
                 if active_kind != AsrProviderKind::Qwen3 {
@@ -1060,7 +1439,7 @@ fn emit_asr_error(app: &AppHandle, message: &str) {
 
 #[cfg(test)]
 mod tests {
-    use super::{qwen_model_bytes, verify_model_integrity};
+    use super::{ensure_model_path_within_root, qwen_model_bytes, verify_model_integrity};
 
     const ABC_SHA256: &str = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
 
@@ -1106,5 +1485,26 @@ mod tests {
     fn model_integrity_verification_rejects_size_or_digest_mismatches() {
         assert!(verify_model_integrity(2, ABC_SHA256, 3, ABC_SHA256).is_err());
         assert!(verify_model_integrity(3, "invalid", 3, ABC_SHA256).is_err());
+    }
+
+    #[test]
+    fn model_paths_cannot_escape_the_selected_storage_root() {
+        let directory = std::env::temp_dir().join(format!(
+            "murmur-model-storage-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let root = directory.join("models");
+        let outside = directory.join("outside");
+        std::fs::create_dir_all(&root).unwrap();
+        std::fs::create_dir_all(&outside).unwrap();
+
+        assert!(ensure_model_path_within_root(&root.join("model.bin"), &root).is_ok());
+        assert!(ensure_model_path_within_root(&outside.join("model.bin"), &root).is_err());
+
+        std::fs::remove_dir_all(directory).unwrap();
     }
 }

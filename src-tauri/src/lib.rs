@@ -441,6 +441,10 @@ pub fn run() {
             asr::load_asr_model,
             asr::unload_asr_model,
             asr::cancel_asr_model_download,
+            asr::set_asr_model_directory,
+            asr::delete_asr_model,
+            asr::verify_asr_model,
+            asr::get_asr_storage_status,
             audio::list_audio_devices,
             audio::get_audio_status,
             audio::start_audio_capture,
@@ -552,13 +556,16 @@ pub fn run() {
                 push_toggle: Arc::new(AtomicBool::new(false)),
                 push_active: Arc::new(AtomicBool::new(false)),
             });
-            let model_directory = app
-                .path()
-                .app_local_data_dir()?
-                .join("models")
-                .join("whisper");
-            let asr_service = asr::AsrService::new(app.handle().clone(), model_directory)
-                .map_err(std::io::Error::other)?;
+            let local_data_directory = app.path().app_local_data_dir()?;
+            let model_directory = local_data_directory.join("models");
+            let qwen_runtime_directory =
+                local_data_directory.join("runtimes").join("qwen-asr");
+            let asr_service = asr::AsrService::new(
+                app.handle().clone(),
+                model_directory,
+                qwen_runtime_directory,
+            )
+            .map_err(std::io::Error::other)?;
             app.manage(asr_service.clone());
             app.manage(audio::AudioService::new(asr_service));
             #[cfg(windows)]

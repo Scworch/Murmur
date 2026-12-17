@@ -103,6 +103,7 @@ def _handle(request):
         with contextlib.redirect_stdout(sys.stderr):
             path = snapshot_download(
                 repo_id=request["repo_id"],
+                revision=request["revision"],
                 local_dir=request["model_path"],
             )
         return {"model_path": path}

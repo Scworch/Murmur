@@ -1,6 +1,7 @@
 use super::provider::{AsrBackend, AsrCapabilities, AsrProvider, ProviderStatus, TranscriptUpdate};
 use crate::audio::AudioSegment;
 use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
 use std::{
     env, fs,
     io::{BufRead, BufReader, Read, Write},
@@ -16,7 +17,21 @@ use std::{
 };
 
 const MODEL_REPO: &str = "Qwen/Qwen3-ASR-1.7B";
+const MODEL_REVISION: &str = "7278e1e70fe206f11671096ffdd38061171dd6e5";
 const MODEL_SIZE_BYTES: u64 = 4_698_521_512;
+const MODEL_WEIGHT_HASHES: [(&str, &str); 2] = [
+    (
+        "model-00001-of-00002.safetensors",
+        "a4cd1f1a04d90b757dc7f7dd26254e69a013b19e80efe590a83c6a3bde8608d6",
+    ),
+    (
+        "model-00002-of-00002.safetensors",
+        "6e0b9d9e09e2e0238e7ef3cc8a484ab387e91b90f1900bedf88bc92d7929ccfc",
+    ),
+];
+const PYTHON_INSTALL_ARCHIVE_URL: &str = "https://github.com/astral-sh/python-build-standalone/releases/download/20261215/cpython-3.12.16%2B20261215-x86_64-pc-windows-msvc-install_only_stripped.tar.gz";
+const PYTHON_INSTALL_ARCHIVE_SHA256: &str =
+    "51ce1061f62891598a63d3adefd55d4e6381ac82f2d2dbc7fe352511789831da";
 const QWEN_PACKAGE: &str = "qwen-asr==0.0.6";
 const CUDA_TORCH_INDEX: &str = "https://download.pytorch.org/whl/cu128";
 const CPU_TORCH_INDEX: &str = "https://download.pytorch.org/whl/cpu";
@@ -95,7 +110,7 @@ impl QwenProvider {
 
         let python = self.python_path();
         if !python.is_file() {
-            let source_python = find_python_interpreter()?;
+            let source_python = find_python_interpreter(&self.runtime_directory)?;
             let mut command = Command::new(&source_python);
             command
                 .args(["-m", "venv"])
@@ -172,10 +187,12 @@ impl AsrProvider for QwenProvider {
         let request = json!({
             "command": "download_model",
             "repo_id": MODEL_REPO,
+            "revision": MODEL_REVISION,
             "model_path": model_path.to_string_lossy(),
         });
         let shutdown = Arc::clone(&self.shutdown_requested);
         self.ensure_worker()?.request(request, None, &shutdown)?;
+        verify_qwen_model_integrity(model_path)?;
         self.detail = "Qwen3-ASR model downloaded and ready to load.".to_string();
         Ok(())
     }
@@ -503,7 +520,7 @@ impl Drop for QwenWorker {
     }
 }
 
-fn find_python_interpreter() -> Result<PathBuf, String> {
+fn find_python_interpreter(runtime_directory: &Path) -> Result<PathBuf, String> {
     if let Some(path) = env::var_os("MURMUR_QWEN_PYTHON") {
         let path = PathBuf::from(path);
         if verify_python(&path) {
@@ -515,35 +532,121 @@ fn find_python_interpreter() -> Result<PathBuf, String> {
         ));
     }
 
-    for version in ["3.12", "3.11", "3.13", "3.10", "3.9"] {
-        let version_argument = format!("-{version}");
-        let output = Command::new("py")
-            .arg(version_argument)
-            .args(["-c", "import sys; print(sys.executable)"])
-            .output();
-        if let Ok(output) = output
-            && output.status.success()
-        {
-            let path = PathBuf::from(String::from_utf8_lossy(&output.stdout).trim());
-            if verify_python(&path) {
-                return Ok(path);
-            }
-        }
+    let managed_python = managed_python_path(runtime_directory);
+    if verify_python(&managed_python) {
+        return Ok(managed_python);
     }
-    let output = Command::new("python")
-        .args(["-c", "import sys; print(sys.executable)"])
-        .output()
-        .map_err(|_| {
-            "Install Python 3.9–3.13 or set MURMUR_QWEN_PYTHON to its executable to use Qwen."
-                .to_string()
+    install_managed_python(runtime_directory)?;
+    if verify_python(&managed_python) {
+        return Ok(managed_python);
+    }
+    Err("The managed Python runtime was installed but could not be started.".to_string())
+}
+
+fn managed_python_path(runtime_directory: &Path) -> PathBuf {
+    runtime_directory.join("python").join("python.exe")
+}
+
+fn install_managed_python(runtime_directory: &Path) -> Result<(), String> {
+    fs::create_dir_all(runtime_directory)
+        .map_err(|error| format!("Could not create the Qwen runtime directory: {error}"))?;
+    let staging_directory = runtime_directory.join(format!(
+        "python-install-{}-{}",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_nanos()
+    ));
+    fs::create_dir(&staging_directory)
+        .map_err(|error| format!("Could not prepare the managed Python runtime: {error}"))?;
+    let archive_path = staging_directory.join("python-runtime.tar.gz.download");
+
+    let install_result = (|| {
+        download_python_runtime(&archive_path)?;
+        let archive = fs::File::open(&archive_path).map_err(|error| {
+            format!("Could not open the managed Python runtime archive: {error}")
         })?;
-    if output.status.success() {
-        let path = PathBuf::from(String::from_utf8_lossy(&output.stdout).trim());
-        if verify_python(&path) {
-            return Ok(path);
+        let mut archive = tar::Archive::new(flate2::read::GzDecoder::new(archive));
+        archive
+            .unpack(&staging_directory)
+            .map_err(|error| format!("Could not extract the managed Python runtime: {error}"))?;
+
+        let staged_python = staging_directory.join("python").join("python.exe");
+        if !verify_python(&staged_python) {
+            return Err(
+                "The Python runtime archive did not contain a working Python 3.12 interpreter."
+                    .to_string(),
+            );
+        }
+
+        let runtime_directory_path = runtime_directory.join("python");
+        if runtime_directory_path.exists() {
+            let metadata = fs::symlink_metadata(&runtime_directory_path).map_err(|error| {
+                format!("Could not inspect the existing managed Python runtime: {error}")
+            })?;
+            if metadata.file_type().is_symlink() || !metadata.is_dir() {
+                return Err(
+                    "The managed Python runtime path is not a regular directory.".to_string(),
+                );
+            }
+            fs::remove_dir_all(&runtime_directory_path).map_err(|error| {
+                format!("Could not replace the incomplete managed Python runtime: {error}")
+            })?;
+        }
+        fs::rename(staging_directory.join("python"), &runtime_directory_path)
+            .map_err(|error| format!("Could not install the managed Python runtime: {error}"))?;
+        Ok(())
+    })();
+
+    if staging_directory.exists() {
+        if let Err(error) = fs::remove_dir_all(&staging_directory) {
+            log::warn!("Could not clean the temporary Python runtime directory: {error}");
         }
     }
-    Err("No supported Python 3.9–3.13 interpreter was found.".to_string())
+    install_result
+}
+
+fn download_python_runtime(destination: &Path) -> Result<(), String> {
+    let tls_config = ureq::tls::TlsConfig::builder()
+        .unversioned_rustls_crypto_provider(Arc::new(rustls::crypto::ring::default_provider()))
+        .build();
+    let agent = ureq::Agent::config_builder()
+        .tls_config(tls_config)
+        .timeout_connect(Some(Duration::from_secs(10)))
+        .timeout_recv_response(Some(Duration::from_secs(30)))
+        .timeout_recv_body(Some(Duration::from_secs(30)))
+        .build()
+        .new_agent();
+    let response = agent
+        .get(PYTHON_INSTALL_ARCHIVE_URL)
+        .call()
+        .map_err(|error| format!("Could not download the managed Python runtime: {error}"))?;
+    let mut reader = response.into_body().into_reader();
+    let mut file = fs::File::create(destination)
+        .map_err(|error| format!("Could not create the Python runtime archive: {error}"))?;
+    let mut hasher = Sha256::new();
+    let mut buffer = vec![0_u8; 1024 * 1024];
+    loop {
+        let count = reader
+            .read(&mut buffer)
+            .map_err(|error| format!("Could not read the Python runtime archive: {error}"))?;
+        if count == 0 {
+            break;
+        }
+        file.write_all(&buffer[..count])
+            .map_err(|error| format!("Could not save the Python runtime archive: {error}"))?;
+        hasher.update(&buffer[..count]);
+    }
+    file.sync_all()
+        .map_err(|error| format!("Could not flush the Python runtime archive: {error}"))?;
+    let actual_hash = format!("{:x}", hasher.finalize());
+    if !actual_hash.eq_ignore_ascii_case(PYTHON_INSTALL_ARCHIVE_SHA256) {
+        return Err(
+            "The downloaded Python runtime failed its SHA-256 integrity check.".to_string(),
+        );
+    }
+    Ok(())
 }
 
 fn verify_python(path: &Path) -> bool {
@@ -661,6 +764,34 @@ pub fn qwen_model_is_downloaded(path: &Path) -> bool {
     path.join("config.json").is_file()
         && path.join("model.safetensors.index.json").is_file()
         && model_weight_sizes_match(path, 4_220_320_824, 478_200_688)
+}
+
+pub fn verify_qwen_model_integrity(path: &Path) -> Result<(), String> {
+    if !qwen_model_is_downloaded(path) {
+        return Err("The Qwen3-ASR model is incomplete or has an invalid file size.".to_string());
+    }
+    for (filename, expected_hash) in MODEL_WEIGHT_HASHES {
+        let model_file = path.join(filename);
+        let mut file = fs::File::open(&model_file)
+            .map_err(|error| format!("Could not open Qwen model file {filename}: {error}"))?;
+        let mut hasher = Sha256::new();
+        let mut buffer = vec![0_u8; 1024 * 1024];
+        loop {
+            let count = file
+                .read(&mut buffer)
+                .map_err(|error| format!("Could not verify Qwen model file {filename}: {error}"))?;
+            if count == 0 {
+                break;
+            }
+            hasher.update(&buffer[..count]);
+        }
+        if !format!("{:x}", hasher.finalize()).eq_ignore_ascii_case(expected_hash) {
+            return Err(format!(
+                "Qwen model file {filename} failed its SHA-256 integrity check."
+            ));
+        }
+    }
+    Ok(())
 }
 
 fn model_weight_sizes_match(path: &Path, first_size: u64, second_size: u64) -> bool {

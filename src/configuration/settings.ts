@@ -12,6 +12,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   recordingMode: 'Always Listening',
   pushToTalkToggle: false,
   asrProvider: 'whisper',
+  asrModelDirectory: '',
   asrBackend: 'auto',
   llmProvider: 'ollama',
   llmEndpoint: 'http://127.0.0.1:11434',

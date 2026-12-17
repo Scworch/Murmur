@@ -12,6 +12,7 @@ import {
   initializeDatabase,
 } from './database/client'
 import { configureWindowBehavior, getBuildInfo } from './commands/runtime'
+import { setAsrModelDirectory } from './commands/asr'
 import {
   getLlmModelRuntimeStatus,
   getModelManagerStatus,
@@ -105,6 +106,9 @@ function App() {
           interfaceLanguage: mergedSettings.interfaceLanguage === 'ru' ? 'ru' : 'en',
           microphone: mergedSettings.microphone || 'default',
           asrProvider: mergedSettings.asrProvider === 'qwen3' ? 'qwen3' : 'whisper',
+          asrModelDirectory: typeof mergedSettings.asrModelDirectory === 'string'
+            ? mergedSettings.asrModelDirectory
+            : '',
           llmProvider: mergedSettings.llmProvider === 'llamaCpp' ? 'llamaCpp' : 'ollama',
           llmEndpoint: typeof mergedSettings.llmEndpoint === 'string' && mergedSettings.llmEndpoint
             ? mergedSettings.llmEndpoint
@@ -184,8 +188,18 @@ function App() {
   useEffect(() => {
     if (!isDesktopApp || !settingsLoaded || initialAsrProviderSelected.current) return
     initialAsrProviderSelected.current = true
-    void selectAsrProvider(appSettings.asrProvider).catch(() => undefined)
-  }, [appSettings.asrProvider, isDesktopApp, selectAsrProvider, settingsLoaded])
+    void selectAsrProvider(appSettings.asrProvider)
+      .then(() => setAsrModelDirectory(appSettings.asrModelDirectory || null))
+      .catch((reason: unknown) => {
+        setRuntimeError(reason instanceof Error ? reason.message : String(reason))
+      })
+  }, [
+    appSettings.asrModelDirectory,
+    appSettings.asrProvider,
+    isDesktopApp,
+    selectAsrProvider,
+    settingsLoaded,
+  ])
 
   useEffect(() => {
     if (!isDesktopApp || !settingsLoaded) return

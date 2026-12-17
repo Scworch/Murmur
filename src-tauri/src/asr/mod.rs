@@ -4,7 +4,7 @@ mod service;
 mod whisper;
 
 pub use provider::{AsrBackend, AsrCapabilities, AsrProviderKind, AsrStatus};
-pub use service::AsrService;
+pub use service::{AsrService, AsrStorageStatus};
 
 use tauri::State;
 
@@ -47,4 +47,27 @@ pub fn unload_asr_model(asr: State<'_, AsrService>) -> Result<AsrStatus, String>
 #[tauri::command]
 pub fn cancel_asr_model_download(asr: State<'_, AsrService>) -> Result<AsrStatus, String> {
     asr.cancel_model_download()
+}
+
+#[tauri::command]
+pub fn set_asr_model_directory(
+    asr: State<'_, AsrService>,
+    directory: Option<String>,
+) -> Result<AsrStatus, String> {
+    asr.set_model_directory(directory.map(std::path::PathBuf::from))
+}
+
+#[tauri::command]
+pub fn delete_asr_model(asr: State<'_, AsrService>) -> Result<AsrStatus, String> {
+    asr.delete_model()
+}
+
+#[tauri::command]
+pub fn verify_asr_model(asr: State<'_, AsrService>) -> Result<AsrStatus, String> {
+    asr.verify_installed_model()
+}
+
+#[tauri::command]
+pub fn get_asr_storage_status(asr: State<'_, AsrService>) -> Result<AsrStorageStatus, String> {
+    asr.storage_status()
 }
