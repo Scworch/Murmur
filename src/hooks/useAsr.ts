@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { listen, type UnlistenFn } from '@tauri-apps/api/event'
 import {
   downloadAsrModel,
+  cancelAsrModelDownload,
   getAsrCapabilities,
   getAsrStatus,
   loadAsrModel,
@@ -151,6 +152,17 @@ export function useAsr(isDesktopApp: boolean, activeSessionId: number | null) {
     }
   }, [])
 
+  const cancelDownload = useCallback(async () => {
+    setError(null)
+    try {
+      setStatus(await cancelAsrModelDownload())
+    } catch (reason) {
+      const message = reason instanceof Error ? reason.message : String(reason)
+      setError(message)
+      throw reason
+    }
+  }, [])
+
   return {
     status,
     statusState,
@@ -162,5 +174,6 @@ export function useAsr(isDesktopApp: boolean, activeSessionId: number | null) {
     load,
     selectProvider,
     unload,
+    cancelDownload,
   }
 }

@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { Copy, Crosshair, X } from 'lucide-react'
 import type { ElementInspection } from '../hooks/useElementPicker'
-import type { ProcessResourceMetrics, ResourceMetrics } from '../types'
+import type { AsrStatus, ProcessResourceMetrics, ResourceMetrics } from '../types'
 import { useInterfaceLanguage, useTranslate } from '../i18n'
 
 interface ElementPickerControls {
@@ -185,10 +185,14 @@ export function ResourceStatusBar({
   metrics,
   isDesktopApp,
   elementPicker,
+  asrStatus,
+  onCancelAsrDownload,
 }: {
   metrics: ResourceMetrics | null
   isDesktopApp: boolean
   elementPicker: ElementPickerControls
+  asrStatus: AsrStatus
+  onCancelAsrDownload: () => Promise<void>
 }) {
   const t = useTranslate()
   const language = useInterfaceLanguage()
@@ -196,6 +200,9 @@ export function ResourceStatusBar({
   const gpuUsage = unavailable
     ? '—'
     : `${metrics.gpuPercent === null ? '—' : `${metrics.gpuPercent.toFixed(1)}%`} · VRAM ${megabytes(metrics.gpuMemoryBytes)}`
+  const downloadPercent = asrStatus.totalBytes
+    ? Math.min(100, Math.round(asrStatus.downloadedBytes / asrStatus.totalBytes * 100))
+    : 0
 
   return (
     <footer
@@ -216,6 +223,21 @@ export function ResourceStatusBar({
         <strong>RAM</strong>
         <span>{unavailable ? '—' : megabytes(metrics.ramBytes)}</span>
       </span>
+      {asrStatus.state === 'downloading' ? (
+        <div className="resource-status-download" data-debug-name="Status bar / ASR model download">
+          <strong>{asrStatus.provider === 'qwen3' ? t('Qwen3-ASR') : t('Whisper')}</strong>
+          <span>{downloadPercent}%</span>
+          <button
+            type="button"
+            aria-label={t('Cancel download')}
+            title={t('Cancel download')}
+            onClick={() => { void onCancelAsrDownload().catch(() => undefined) }}
+            data-debug-name="Status bar / ASR model download / Cancel"
+          >
+            <X size={12} aria-hidden="true" />
+          </button>
+        </div>
+      ) : null}
       <div
         className="resource-status-process-group"
         tabIndex={0}

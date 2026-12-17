@@ -220,7 +220,6 @@ function App() {
                 isDesktopApp={isDesktopApp}
                 audioStatus={audio.status}
                 audioMeter={audio.meter}
-                audioSegments={audio.segments}
                 audioError={audio.error}
                 audioDeviceStatus={audio.deviceStatus}
                 audioDevices={audio.devices}
@@ -262,6 +261,7 @@ function App() {
                 onDownloadAsrModel={asr.download}
                 onLoadAsrModel={asr.load}
                 onUnloadAsrModel={asr.unload}
+                onCancelAsrModelDownload={asr.cancelDownload}
                 onSelectAsrProvider={(provider) => {
                   void asr.selectProvider(provider)
                     .then(() => updateSettings({ asrProvider: provider }))
@@ -274,6 +274,8 @@ function App() {
             metrics={resourceMetrics}
             isDesktopApp={isDesktopApp}
             elementPicker={elementPicker}
+            asrStatus={asr.status}
+            onCancelAsrDownload={asr.cancelDownload}
           />
         </div>
       </main>

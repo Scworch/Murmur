@@ -306,6 +306,7 @@ pub fn run() {
             asr::download_asr_model,
             asr::load_asr_model,
             asr::unload_asr_model,
+            asr::cancel_asr_model_download,
             audio::list_audio_devices,
             audio::get_audio_status,
             audio::start_audio_capture,

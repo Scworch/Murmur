@@ -4,7 +4,6 @@ import { useInterfaceLanguage, useTranslate } from '../i18n'
 import type {
   AudioDevice,
   AudioMeter,
-  AudioSegment,
   AudioStatus,
   AppSettings,
   AsrProviderKind,
@@ -28,7 +27,6 @@ interface HomePageProps {
   isDesktopApp: boolean
   audioStatus: AudioStatus
   audioMeter: AudioMeter | null
-  audioSegments: AudioSegment[]
   audioError: string | null
   audioDeviceStatus: LoadStatus
   audioDevices: AudioDevice[]
@@ -126,7 +124,6 @@ export function HomePage({
   isDesktopApp,
   audioStatus,
   audioMeter,
-  audioSegments,
   audioError,
   audioDeviceStatus,
   audioDevices,
@@ -258,49 +255,6 @@ export function HomePage({
                       {transcript.isFinal
                         ? transcript.language?.toUpperCase() ?? t('FINAL')
                         : t('PRELIMINARY')}
-                    </span>
-                  </li>
-                ))}
-              </ol>
-            )}
-          </section>
-
-          <section
-            className="audio-diagnostics"
-            data-debug-name="Page / Home / VAD segment diagnostics"
-            aria-labelledby="audio-diagnostics-title"
-          >
-            <header className="audio-diagnostics-heading">
-              <h3 id="audio-diagnostics-title">{t('VAD segments')}</h3>
-              <span>{audioSegments.length.toString().padStart(2, '0')} {t('DETECTED')}</span>
-            </header>
-            {audioSegments.length === 0 ? (
-              <p className="audio-diagnostics-empty">
-                {capturing && audioMeter?.vadEnabled
-                  ? t('Waiting for speech activity.')
-                  : capturing
-                    ? t('Capture is active; VAD is disabled.')
-                    : t('Start capture to inspect speech boundaries.')}
-              </p>
-            ) : (
-              <ol className="audio-segment-list" aria-label={t('Detected speech segments')}>
-                {audioSegments.slice(0, 5).map((segment) => (
-                  <li
-                    className="audio-segment"
-                    data-debug-name="Page / Home / VAD segment diagnostics / Audio segment"
-                    key={segment.id}
-                  >
-                    <span className="audio-segment-time">{formatClock(segment.startMs)}</span>
-                    <div className="audio-waveform" aria-hidden="true">
-                      {segment.waveform.map((amplitude, index) => (
-                        <span
-                          key={`${segment.id}-${index}`}
-                          style={{ height: `${Math.max(3, Math.round(amplitude * 24))}px` }}
-                        />
-                      ))}
-                    </div>
-                    <span className="audio-segment-duration">
-                      {(segment.durationMs / 1000).toFixed(1)} {language === 'ru' ? 'с' : 's'}
                     </span>
                   </li>
                 ))}

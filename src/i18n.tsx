@@ -126,6 +126,14 @@ const russianMessages: Record<string, string> = {
   'Downloading Whisper large-v3 Turbo from Hugging Face.': 'Загрузка Whisper large-v3 Turbo с Hugging Face.',
   'Whisper loaded on CPU.': 'Whisper загружен на ЦП.',
   'Whisper loaded on CUDA.': 'Whisper загружен на CUDA.',
+  'Switching ASR provider and releasing the previous model.':
+    'Смена системы распознавания и выгрузка предыдущей модели.',
+  'ASR queue is full; this audio segment was not transcribed.':
+    'Очередь распознавания заполнена; этот аудиофрагмент не обработан.',
+  'Wait for the current ASR operation to finish.':
+    'Дождитесь завершения текущей операции распознавания.',
+  'Download canceled.': 'Загрузка отменена.',
+  'Model download canceled.': 'Загрузка модели отменена.',
   'Whisper model unloaded.': 'Модель Whisper выгружена.',
   'Audio capture is already running.': 'Захват аудио уже выполняется.',
   'The selected microphone was disconnected.': 'Выбранный микрофон отключён.',
@@ -251,6 +259,8 @@ const russianMessages: Record<string, string> = {
   'Whisper model download progress': 'Ход загрузки модели Whisper',
   'ASR model download progress': 'Ход загрузки модели распознавания',
   'Preparing runtime and downloading…': 'Подготовка среды и загрузка модели…',
+  'Cancel download': 'Отменить загрузку',
+  Whisper: 'Whisper',
   'Whisper model downloaded; load it to enable transcription.': 'Модель Whisper скачана; загрузите её, чтобы включить распознавание.',
   'Model runtime': 'Состояние модели',
   'Loading…': 'Загрузка…',

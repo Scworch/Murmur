@@ -43,3 +43,8 @@ pub fn load_asr_model(
 pub fn unload_asr_model(asr: State<'_, AsrService>) -> Result<AsrStatus, String> {
     asr.unload_model()
 }
+
+#[tauri::command]
+pub fn cancel_asr_model_download(asr: State<'_, AsrService>) -> Result<AsrStatus, String> {
+    asr.cancel_model_download()
+}

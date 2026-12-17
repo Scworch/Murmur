@@ -241,6 +241,34 @@
   font-weight: 600;
 }
 
+.resource-status-download {
+  display: inline-flex;
+  min-width: 150px;
+  align-items: center;
+  gap: 7px;
+  margin-left: auto;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.resource-status-download strong {
+  max-width: 90px;
+  overflow: hidden;
+  color: var(--text);
+  text-overflow: ellipsis;
+}
+
+.resource-status-download button {
+  display: inline-grid;
+  width: 24px;
+  height: 24px;
+  place-items: center;
+  border: 1px solid var(--line-strong);
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+}
+
 .resource-status-processes {
   white-space: nowrap;
 }
@@ -577,6 +605,29 @@
   margin: 0 auto;
 }
 
+.home-page {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.home-page .home-grid {
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+.home-page .trace-inspector {
+  height: 100%;
+  max-height: 100%;
+  min-height: 520px;
+}
+
+.home-page .transcript-region {
+  min-height: 0;
+  overflow: hidden;
+}
+
 .page-heading {
   display: flex;
   min-height: 58px;
@@ -677,7 +728,7 @@
 .trace-inspector {
   display: grid;
   min-height: 580px;
-  grid-template-rows: auto auto minmax(140px, .75fr) minmax(150px, 1fr) auto;
+  grid-template-rows: auto auto minmax(300px, 1fr) auto;
 }
 
 .trace-header,
@@ -1628,6 +1679,8 @@
 
 @media (max-width: 1080px) {
   .workspace { padding: 20px 22px 24px; }
+  .home-page { height: auto; }
+  .home-page .trace-inspector { height: auto; max-height: none; }
   .page-heading { min-height: 0; margin-bottom: 14px; }
   .home-grid { grid-template-columns: minmax(0, 1fr); }
   .runtime-column { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -1695,14 +1748,14 @@
   .status-chip { width: 100%; }
   .runtime-column { grid-template-columns: minmax(0, 1fr); }
   .runtime-column .inspector-panel:last-child { grid-column: auto; }
-  .trace-inspector { min-height: 0; grid-template-rows: auto auto minmax(125px, auto) minmax(130px, auto) auto; }
+  .trace-inspector { min-height: 0; grid-template-rows: auto auto minmax(220px, 1fr) auto; }
   .pipeline-list { grid-template-columns: minmax(0, 1fr); }
   .pipeline-step { min-height: 0; padding: 11px 13px; }
   .pipeline-step + .pipeline-step {
     border-top: 1px solid var(--line);
     border-left: 0;
   }
-  .transcript-region { grid-template-rows: auto minmax(135px, auto); padding: 0 13px; }
+  .transcript-region { grid-template-rows: auto minmax(220px, 1fr); padding: 0 13px; }
   .trace-header,
   .inspector-heading { padding-right: 13px; padding-left: 13px; }
   .recording-controls { align-items: stretch; flex-direction: column; padding: 13px; }

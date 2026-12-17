@@ -39,6 +39,7 @@ interface SettingsPageProps {
   onLoadAsrModel: (backend: AppSettings['asrBackend']) => Promise<void>
   onUnloadAsrModel: () => Promise<void>
   onSelectAsrProvider: (provider: AsrProviderKind) => void
+  onCancelAsrModelDownload: () => Promise<void>
 }
 
 function statusDetail(
@@ -148,6 +149,7 @@ export function SettingsPage({
   onLoadAsrModel,
   onUnloadAsrModel,
   onSelectAsrProvider,
+  onCancelAsrModelDownload,
 }: SettingsPageProps) {
   const t = useTranslate()
   const capturing = audioStatus.state === 'capturing'
@@ -408,6 +410,16 @@ export function SettingsPage({
                       value={asrStatus.downloadedBytes}
                       aria-label={t('ASR model download progress')}
                     />
+                  ) : null}
+                  {asrStatus.state === 'downloading' ? (
+                    <button
+                      type="button"
+                      className="refresh-devices-button"
+                      onClick={() => { void onCancelAsrModelDownload().catch(() => undefined) }}
+                      data-debug-name="Settings / ASR model / Cancel download"
+                    >
+                      {t('Cancel download')}
+                    </button>
                   ) : null}
                 </div>
               </AudioSettingRow>

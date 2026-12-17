@@ -36,3 +36,8 @@ export async function unloadAsrModel(): Promise<AsrStatus> {
   assertDesktopApp()
   return invoke<AsrStatus>('unload_asr_model')
 }
+
+export async function cancelAsrModelDownload(): Promise<AsrStatus> {
+  assertDesktopApp()
+  return invoke<AsrStatus>('cancel_asr_model_download')
+}

@@ -33,6 +33,7 @@ const DOWNLOAD_BUFFER_SIZE: usize = 1024 * 1024;
 enum WorkerMessage {
     SelectProvider(AsrProviderKind),
     DownloadModel,
+    CancelDownload,
     LoadModel(AsrBackend),
     UnloadModel,
     Transcribe(AudioSegment),
@@ -50,6 +51,7 @@ struct AsrServiceInner {
     capabilities: Mutex<AsrCapabilities>,
     queued_segments: Arc<AtomicUsize>,
     downloading: Arc<AtomicBool>,
+    cancel_download: Arc<AtomicBool>,
     shutdown: Arc<AtomicBool>,
     worker_thread: Mutex<Option<JoinHandle<()>>>,
     download_thread: Mutex<Option<JoinHandle<()>>>,
@@ -117,6 +119,7 @@ impl AsrService {
         let worker_qwen_model_path = qwen_model_path.clone();
         let worker_qwen_runtime_path = qwen_runtime_path.clone();
         let worker_downloading = Arc::new(AtomicBool::new(false));
+        let cancel_download = Arc::new(AtomicBool::new(false));
         let worker_downloading_flag = Arc::clone(&worker_downloading);
         let worker_thread = thread::Builder::new()
             .name("murmur-asr-worker".to_string())
@@ -147,6 +150,7 @@ impl AsrService {
                 capabilities: Mutex::new(capabilities),
                 queued_segments,
                 downloading: worker_downloading,
+                cancel_download,
                 shutdown,
                 worker_thread: Mutex::new(Some(worker_thread)),
                 download_thread: Mutex::new(None),
@@ -336,6 +340,7 @@ impl AsrService {
         if self.inner.downloading.swap(true, Ordering::AcqRel) {
             return Err("An ASR model download is already in progress.".to_string());
         }
+        self.inner.cancel_download.store(false, Ordering::Release);
         let status_result = self.inner.status.lock();
         let mut status = match status_result {
             Ok(status) => status,
@@ -409,7 +414,7 @@ impl AsrService {
         let status = Arc::clone(&self.inner.status);
         let app = self.inner.app.clone();
         let path = self.inner.model_path.clone();
-        let cancel = Arc::clone(&self.inner.shutdown);
+        let cancel = Arc::clone(&self.inner.cancel_download);
         let downloading = Arc::clone(&self.inner.downloading);
         let download_thread = thread::Builder::new()
             .name("murmur-model-download".to_string())
@@ -432,9 +437,13 @@ impl AsrService {
                     }
                     Err(error) => {
                         if cancel.load(Ordering::Acquire) {
-                            log::info!(
-                                "Whisper model download stopped during application shutdown."
-                            );
+                            log::info!("Whisper model download was canceled.");
+                            update_status(&status, &app, |current| {
+                                current.state = AsrState::Idle;
+                                current.detail = "Download canceled.".to_string();
+                                current.error = None;
+                                current.downloaded_bytes = 0;
+                            });
                         } else {
                             set_failure(&status, &app, format!("Model download failed: {error}"));
                         }
@@ -454,6 +463,25 @@ impl AsrService {
             .lock()
             .map_err(|_| "ASR download thread lock is unavailable.".to_string())? =
             Some(download_thread);
+        self.status()
+    }
+
+    pub fn cancel_model_download(&self) -> Result<AsrStatus, String> {
+        if !self.inner.downloading.load(Ordering::Acquire) {
+            return self.status();
+        }
+        self.inner.cancel_download.store(true, Ordering::Release);
+        if let Err(error) = self.inner.sender.send(WorkerMessage::CancelDownload) {
+            let message = format!("Could not cancel the ASR model download: {error}");
+            set_failure(&self.inner.status, &self.inner.app, message.clone());
+            return Err(message);
+        }
+        update_status(&self.inner.status, &self.inner.app, |current| {
+            current.state = AsrState::Idle;
+            current.detail = "Model download canceled.".to_string();
+            current.error = None;
+        });
+        self.inner.downloading.store(false, Ordering::Release);
         self.status()
     }
 
@@ -642,6 +670,19 @@ fn run_worker(
                         set_failure(&status, &app, format!("Qwen download failed: {error}"));
                     }
                 }
+            }
+            WorkerMessage::CancelDownload => {
+                if let Err(error) = provider.shutdown() {
+                    log::warn!("Could not stop the ASR provider while canceling download: {error}");
+                }
+                downloading.store(false, Ordering::Release);
+                update_status(&status, &app, |current| {
+                    current.state = AsrState::Idle;
+                    current.model_loaded = false;
+                    current.backend = None;
+                    current.detail = "Model download canceled.".to_string();
+                    current.error = None;
+                });
             }
             WorkerMessage::LoadModel(backend) => {
                 match provider.load_model(&active_model_path, backend) {
