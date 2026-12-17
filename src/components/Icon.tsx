@@ -1,6 +1,6 @@
-import { History, House, Mic, Settings2, type LucideIcon } from 'lucide-react'
+import { History, House, Mic, Settings2, Square, type LucideIcon } from 'lucide-react'
 
-type IconName = 'home' | 'sessions' | 'settings' | 'record'
+type IconName = 'home' | 'sessions' | 'settings' | 'record' | 'stop'
 
 interface IconProps {
   name: IconName
@@ -12,6 +12,7 @@ const icons: Record<IconName, LucideIcon> = {
   sessions: History,
   settings: Settings2,
   record: Mic,
+  stop: Square,
 }
 
 export function Icon({ name, size = 18 }: IconProps) {

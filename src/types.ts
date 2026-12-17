@@ -18,6 +18,11 @@ export interface RuntimeStatus {
 
 export interface AppSettings {
   microphone: string
+  vadEnabled: boolean
+  vadThreshold: number
+  vadSilenceDurationMs: number
+  vadPreRollMs: number
+  vadPostRollMs: number
   recordingMode: 'Continuous' | 'Push to talk'
   asrProvider: 'Local (not configured)'
   interfaceMode: 'Dark' | 'Light'
@@ -25,6 +30,45 @@ export interface AppSettings {
   performanceMode: 'Balanced' | 'Efficiency' | 'Quality'
   startMinimized: boolean
   globalShortcut: string
+}
+
+export interface AudioDevice {
+  id: string
+  name: string
+  isDefault: boolean
+}
+
+export interface AudioStatus {
+  state: 'stopped' | 'starting' | 'capturing' | 'error'
+  deviceName: string | null
+  detail: string
+  inputSampleRate: number | null
+  channels: number | null
+}
+
+export interface AudioMeter {
+  rms: number
+  peak: number
+  speechProbability: number
+  speechActive: boolean
+  vadEnabled: boolean
+  queueLatencyMs: number
+  pipelineLatencyMs: number
+  processingMs: number
+  droppedSamples: number
+  inputSampleRate: number
+  channels: number
+  captureMs: number
+}
+
+export interface AudioSegment {
+  id: number
+  startMs: number
+  endMs: number
+  durationMs: number
+  speechProbability: number
+  waveform: number[]
+  completedAtUnixMs: number
 }
 
 export interface SessionRecord {

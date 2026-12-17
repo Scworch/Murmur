@@ -1,4 +1,12 @@
-import type { CapabilityStatus, LoadStatus, RuntimeStatus } from '../types'
+import type { ReactNode } from 'react'
+import type {
+  AppSettings,
+  AudioDevice,
+  AudioStatus,
+  CapabilityStatus,
+  LoadStatus,
+  RuntimeStatus,
+} from '../types'
 import { StatusChip, type StatusTone } from '../components/StatusChip'
 
 interface SettingsPageProps {
@@ -7,6 +15,13 @@ interface SettingsPageProps {
   runtimeStatusState: LoadStatus
   runtimeStatus: RuntimeStatus | null
   runtimeError: string | null
+  settings: AppSettings
+  onSettingsChange: (updates: Partial<AppSettings>) => void
+  audioDevices: AudioDevice[]
+  audioDeviceStatus: LoadStatus
+  audioStatus: AudioStatus
+  audioError: string | null
+  onRefreshAudioDevices: () => Promise<void>
 }
 
 function statusDetail(status: CapabilityStatus | undefined, loadStatus: LoadStatus, unavailableDetail: string): string {
@@ -64,13 +79,43 @@ function preferencesLabel(status: LoadStatus): string {
   }
 }
 
+function AudioSettingRow({
+  label,
+  detail,
+  children,
+}: {
+  label: string
+  detail: string
+  children: ReactNode
+}) {
+  return (
+    <div className="settings-control-row">
+      <div className="settings-control-copy">
+        <strong>{label}</strong>
+        <small>{detail}</small>
+      </div>
+      <div className="settings-control-input">{children}</div>
+    </div>
+  )
+}
+
 export function SettingsPage({
   preferencesStatus,
   preferencesError,
   runtimeStatusState,
   runtimeStatus,
   runtimeError,
+  settings,
+  onSettingsChange,
+  audioDevices,
+  audioDeviceStatus,
+  audioStatus,
+  audioError,
+  onRefreshAudioDevices,
 }: SettingsPageProps) {
+  const capturing = audioStatus.state === 'capturing'
+  const selectedDeviceExists = audioDevices.some((device) => device.id === settings.microphone)
+
   return (
     <div className="page settings-page">
       <header className="page-heading">
@@ -83,28 +128,132 @@ export function SettingsPage({
 
       {preferencesError ? <p className="inline-error" role="alert">Local preferences unavailable: {preferencesError}</p> : null}
       {runtimeError ? <p className="inline-error" role="alert">Runtime status unavailable: {runtimeError}</p> : null}
+      {audioError ? <p className="inline-error" role="alert">{audioError}</p> : null}
 
       <div className="settings-layout">
         <div className="settings-main">
           <section className="settings-section">
             <header className="settings-section-heading">
               <h2>Capture</h2>
-              <p>Audio input and recording behavior</p>
+              <p>Microphone input and local buffering</p>
             </header>
-            <dl className="settings-list">
-              <SettingRow
-                label="Microphone"
-                value={statusDetail(runtimeStatus?.microphone, runtimeStatusState, 'Audio engine not implemented')}
-                detail="Device selection will be available when audio input is implemented."
-                tone={capabilityTone(runtimeStatus?.microphone, runtimeStatusState)}
-              />
-              <SettingRow
-                label="Recording mode"
-                value="Unavailable in this build"
-                detail="Always Listening and Push-to-talk require the audio engine."
-                tone="warning"
-              />
-            </dl>
+            <div className="settings-controls">
+              <AudioSettingRow
+                label="Input device"
+                detail={capturing ? 'Stop capture before switching devices.' : 'Device selection is saved between launches.'}
+              >
+                <div className="device-picker">
+                  <select
+                    aria-label="Microphone input device"
+                    value={settings.microphone}
+                    disabled={capturing || preferencesStatus === 'loading' || audioDeviceStatus === 'loading'}
+                    onChange={(event) => onSettingsChange({ microphone: event.currentTarget.value })}
+                  >
+                    <option value="default">System default microphone</option>
+                    {!selectedDeviceExists && settings.microphone !== 'default' ? (
+                      <option value={settings.microphone}>Saved device unavailable</option>
+                    ) : null}
+                    {audioDevices.map((device) => (
+                      <option value={device.id} key={device.id}>
+                        {device.name}{device.isDefault ? ' · default' : ''}
+                      </option>
+                    ))}
+                  </select>
+                  <button
+                    type="button"
+                    className="refresh-devices-button"
+                    disabled={audioDeviceStatus === 'loading'}
+                    onClick={() => { void onRefreshAudioDevices().catch(() => undefined) }}
+                  >
+                    {audioDeviceStatus === 'loading' ? 'Scanning…' : 'Refresh'}
+                  </button>
+                </div>
+              </AudioSettingRow>
+
+              <AudioSettingRow label="Recording mode" detail="Start and stop capture manually from Home.">
+                <strong className="settings-value">
+                  {settings.recordingMode === 'Continuous' ? 'Continuous capture' : 'Push to talk (not active)'}
+                </strong>
+              </AudioSettingRow>
+            </div>
+
+            <header className="settings-section-heading settings-subsection-heading">
+              <h2>Voice activity detection</h2>
+              <p>Silero runs locally on 16 kHz mono frames; audio is not stored.</p>
+            </header>
+            <div className="settings-controls">
+              <AudioSettingRow label="Silero VAD" detail="Detect speech boundaries while capture is running.">
+                <label className="toggle-control">
+                  <input
+                    type="checkbox"
+                    checked={settings.vadEnabled}
+                    disabled={capturing || preferencesStatus === 'loading'}
+                    onChange={(event) => onSettingsChange({ vadEnabled: event.currentTarget.checked })}
+                  />
+                  <span>{settings.vadEnabled ? 'Enabled' : 'Disabled'}</span>
+                </label>
+              </AudioSettingRow>
+
+              <AudioSettingRow label="Sensitivity" detail="Higher thresholds require stronger speech confidence.">
+                <div className="range-control">
+                  <input
+                    type="range"
+                    min="0.1"
+                    max="0.9"
+                    step="0.05"
+                    value={settings.vadThreshold}
+                    disabled={!settings.vadEnabled || capturing || preferencesStatus === 'loading'}
+                    onChange={(event) => onSettingsChange({ vadThreshold: Number(event.currentTarget.value) })}
+                  />
+                  <output>{settings.vadThreshold.toFixed(2)}</output>
+                </div>
+              </AudioSettingRow>
+
+              <AudioSettingRow label="End-of-speech silence" detail="Quiet time required before a segment closes.">
+                <div className="range-control">
+                  <input
+                    type="range"
+                    min="100"
+                    max="3000"
+                    step="50"
+                    value={settings.vadSilenceDurationMs}
+                    disabled={!settings.vadEnabled || capturing || preferencesStatus === 'loading'}
+                    onChange={(event) => onSettingsChange({ vadSilenceDurationMs: Number(event.currentTarget.value) })}
+                  />
+                  <output>{settings.vadSilenceDurationMs} ms</output>
+                </div>
+              </AudioSettingRow>
+
+              <AudioSettingRow label="Pre-roll" detail="Audio retained before the detected speech boundary.">
+                <div className="range-control">
+                  <input
+                    type="range"
+                    min="0"
+                    max="1000"
+                    step="20"
+                    value={settings.vadPreRollMs}
+                    disabled={!settings.vadEnabled || capturing || preferencesStatus === 'loading'}
+                    onChange={(event) => onSettingsChange({ vadPreRollMs: Number(event.currentTarget.value) })}
+                  />
+                  <output>{settings.vadPreRollMs} ms</output>
+                </div>
+              </AudioSettingRow>
+
+              <AudioSettingRow label="Post-roll" detail="Audio retained after the detected speech boundary.">
+                <div className="range-control">
+                  <input
+                    type="range"
+                    min="0"
+                    max="1000"
+                    step="20"
+                    value={settings.vadPostRollMs}
+                    disabled={!settings.vadEnabled || capturing || preferencesStatus === 'loading'}
+                    onChange={(event) => onSettingsChange({ vadPostRollMs: Number(event.currentTarget.value) })}
+                  />
+                  <output>{settings.vadPostRollMs} ms</output>
+                </div>
+              </AudioSettingRow>
+            </div>
           </section>
 
           <section className="settings-section">

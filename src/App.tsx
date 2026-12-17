@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { isTauri } from '@tauri-apps/api/core'
 import './App.css'
 import { Sidebar } from './components/Sidebar'
@@ -7,12 +7,15 @@ import { SessionsPage } from './pages/SessionsPage'
 import { SettingsPage } from './pages/SettingsPage'
 import { initializeDatabase } from './database/client'
 import { getRuntimeStatus } from './commands/runtime'
-import { settingsStore } from './configuration/settings'
+import { DEFAULT_SETTINGS, settingsStore } from './configuration/settings'
+import { useAudioEngine } from './hooks/useAudioEngine'
 import type { LoadStatus, Page, RuntimeStatus } from './types'
 
 function App() {
   const [page, setPage] = useState<Page>('home')
   const [isDesktopApp] = useState(() => isTauri())
+  const [appSettings, setAppSettings] = useState(DEFAULT_SETTINGS)
+  const [settingsLoaded, setSettingsLoaded] = useState(false)
   const [databaseStatus, setDatabaseStatus] = useState<LoadStatus>(isDesktopApp ? 'loading' : 'unavailable')
   const [databaseError, setDatabaseError] = useState<string | null>(null)
   const [preferencesStatus, setPreferencesStatus] = useState<LoadStatus>(isDesktopApp ? 'loading' : 'unavailable')
@@ -20,6 +23,11 @@ function App() {
   const [runtimeStatusState, setRuntimeStatusState] = useState<LoadStatus>(isDesktopApp ? 'loading' : 'unavailable')
   const [runtimeStatus, setRuntimeStatus] = useState<RuntimeStatus | null>(null)
   const [runtimeError, setRuntimeError] = useState<string | null>(null)
+  const audio = useAudioEngine(isDesktopApp, appSettings)
+
+  const updateSettings = useCallback((updates: Partial<typeof DEFAULT_SETTINGS>) => {
+    setAppSettings((current) => ({ ...current, ...updates }))
+  }, [])
 
   useEffect(() => {
     if (!isDesktopApp) return
@@ -37,8 +45,21 @@ function App() {
       })
 
     void settingsStore.load()
-      .then(() => {
-        if (active) setPreferencesStatus('ready')
+      .then((savedSettings) => {
+        if (!active) return
+        const mergedSettings = { ...DEFAULT_SETTINGS, ...savedSettings }
+        setAppSettings({
+          ...mergedSettings,
+          microphone: mergedSettings.microphone || 'default',
+          vadThreshold: Number.isFinite(mergedSettings.vadThreshold)
+            ? Math.min(0.9, Math.max(0.1, mergedSettings.vadThreshold))
+            : DEFAULT_SETTINGS.vadThreshold,
+          vadSilenceDurationMs: Math.min(3000, Math.max(100, mergedSettings.vadSilenceDurationMs)),
+          vadPreRollMs: Math.min(1000, Math.max(0, mergedSettings.vadPreRollMs)),
+          vadPostRollMs: Math.min(1000, Math.max(0, mergedSettings.vadPostRollMs)),
+        })
+        setSettingsLoaded(true)
+        setPreferencesStatus('ready')
       })
       .catch((reason: unknown) => {
         if (!active) return
@@ -63,6 +84,22 @@ function App() {
     }
   }, [isDesktopApp])
 
+  useEffect(() => {
+    if (!isDesktopApp || !settingsLoaded) return
+    const timer = window.setTimeout(() => {
+      void settingsStore.save(appSettings)
+        .then(() => {
+          setPreferencesStatus('ready')
+          setPreferencesError(null)
+        })
+        .catch((reason: unknown) => {
+          setPreferencesStatus('error')
+          setPreferencesError(reason instanceof Error ? reason.message : 'Unexpected preferences storage error.')
+        })
+    }, 300)
+    return () => window.clearTimeout(timer)
+  }, [appSettings, isDesktopApp, settingsLoaded])
+
   return (
     <main className="app-shell">
       <Sidebar page={page} onNavigate={setPage} runtimeStatusState={runtimeStatusState} />
@@ -74,6 +111,15 @@ function App() {
             runtimeStatusState={runtimeStatusState}
             runtimeStatus={runtimeStatus}
             runtimeError={runtimeError}
+            isDesktopApp={isDesktopApp}
+            audioStatus={audio.status}
+            audioMeter={audio.meter}
+            audioSegments={audio.segments}
+            audioError={audio.error}
+            audioDeviceStatus={audio.deviceStatus}
+            audioDevices={audio.devices}
+            onStartCapture={audio.start}
+            onStopCapture={audio.stop}
           />
         ) : null}
         {page === 'sessions' ? <SessionsPage /> : null}
@@ -84,6 +130,13 @@ function App() {
             runtimeStatusState={runtimeStatusState}
             runtimeStatus={runtimeStatus}
             runtimeError={runtimeError}
+            settings={appSettings}
+            onSettingsChange={updateSettings}
+            audioDevices={audio.devices}
+            audioDeviceStatus={audio.deviceStatus}
+            audioStatus={audio.status}
+            audioError={audio.error}
+            onRefreshAudioDevices={audio.refreshDevices}
           />
         ) : null}
       </section>

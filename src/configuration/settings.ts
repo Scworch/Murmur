@@ -1,6 +1,22 @@
 import { Store } from '@tauri-apps/plugin-store'
 import type { AppSettings } from '../types'
 
+export const DEFAULT_SETTINGS: AppSettings = {
+  microphone: 'default',
+  vadEnabled: true,
+  vadThreshold: 0.5,
+  vadSilenceDurationMs: 600,
+  vadPreRollMs: 240,
+  vadPostRollMs: 120,
+  recordingMode: 'Continuous',
+  asrProvider: 'Local (not configured)',
+  interfaceMode: 'Dark',
+  modelDirectory: '',
+  performanceMode: 'Balanced',
+  startMinimized: false,
+  globalShortcut: 'Control+Shift+Space',
+}
+
 class SettingsStore {
   private store: Store | null = null
 
