@@ -29,6 +29,9 @@ export const DEFAULT_SETTINGS: AppSettings = {
   modelUnloadDelaySeconds: 3,
   maxLlmRamPercent: 75,
   startMinimized: false,
+  startWithWindows: false,
+  closeToTray: true,
+  minimizeToTray: false,
   globalShortcut: 'Control+Shift+Space',
 }
 

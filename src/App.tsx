@@ -14,9 +14,10 @@ import {
   finishRecordingSession,
   initializeDatabase,
 } from './database/client'
-import { getBuildInfo, getRuntimeStatus } from './commands/runtime'
+import { configureWindowBehavior, getBuildInfo, getRuntimeStatus } from './commands/runtime'
 import { configureRecordingHotkey } from './commands/audio'
 import { setModelManagerActive } from './commands/llm'
+import { getCurrentWindow } from '@tauri-apps/api/window'
 import { DEFAULT_SETTINGS, settingsStore } from './configuration/settings'
 import { useAudioEngine } from './hooks/useAudioEngine'
 import { useAsr } from './hooks/useAsr'
@@ -122,6 +123,18 @@ function App() {
           vadSilenceDurationMs: Math.min(3000, Math.max(100, mergedSettings.vadSilenceDurationMs)),
           vadPreRollMs: Math.min(1000, Math.max(0, mergedSettings.vadPreRollMs)),
           vadPostRollMs: Math.min(1000, Math.max(0, mergedSettings.vadPostRollMs)),
+          startMinimized: typeof mergedSettings.startMinimized === 'boolean'
+            ? mergedSettings.startMinimized
+            : DEFAULT_SETTINGS.startMinimized,
+          startWithWindows: typeof mergedSettings.startWithWindows === 'boolean'
+            ? mergedSettings.startWithWindows
+            : DEFAULT_SETTINGS.startWithWindows,
+          closeToTray: typeof mergedSettings.closeToTray === 'boolean'
+            ? mergedSettings.closeToTray
+            : DEFAULT_SETTINGS.closeToTray,
+          minimizeToTray: typeof mergedSettings.minimizeToTray === 'boolean'
+            ? mergedSettings.minimizeToTray
+            : DEFAULT_SETTINGS.minimizeToTray,
           performanceMode: ['Balanced', 'Efficiency', 'Quality'].includes(mergedSettings.performanceMode)
             ? mergedSettings.performanceMode
             : DEFAULT_SETTINGS.performanceMode,
@@ -190,6 +203,46 @@ function App() {
     if (!isDesktopApp || !settingsLoaded) return
     void configureRecordingHotkey(appSettings).catch(() => undefined)
   }, [appSettings, isDesktopApp, settingsLoaded])
+
+  useEffect(() => {
+    if (!isDesktopApp || !settingsLoaded) return
+    if (appSettings.startMinimized) {
+      void getCurrentWindow().hide().catch(() => undefined)
+    }
+  }, [appSettings.startMinimized, isDesktopApp, settingsLoaded])
+
+  useEffect(() => {
+    if (!isDesktopApp || !settingsLoaded) return
+    void configureWindowBehavior(appSettings.closeToTray, appSettings.minimizeToTray)
+      .catch(() => undefined)
+  }, [
+    appSettings.closeToTray,
+    appSettings.minimizeToTray,
+    isDesktopApp,
+    settingsLoaded,
+  ])
+
+  useEffect(() => {
+    if (!isDesktopApp || !settingsLoaded || !appSettings.minimizeToTray) return
+    let active = true
+    let unlisten: (() => void) | null = null
+    const currentWindow = getCurrentWindow()
+    void currentWindow.onResized(() => {
+      if (!active) return
+      void currentWindow.isMinimized()
+        .then((minimized) => {
+          if (minimized) void currentWindow.hide().catch(() => undefined)
+        })
+        .catch(() => undefined)
+    }).then((stopListening) => {
+      if (active) unlisten = stopListening
+      else stopListening()
+    })
+    return () => {
+      active = false
+      unlisten?.()
+    }
+  }, [appSettings.minimizeToTray, isDesktopApp, settingsLoaded])
 
   const startRecording = useCallback(async () => {
     if (activeSessionId !== null) return

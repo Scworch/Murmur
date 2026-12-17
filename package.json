@@ -15,7 +15,7 @@
   "dependencies": {
     "@fontsource/caveat": "^5.3.1",
     "@tauri-apps/api": "^2.13.0",
-    "@tauri-apps/plugin-dialog": "^2.9.0",
+    "@tauri-apps/plugin-dialog": "^2.8.0",
     "@tauri-apps/plugin-global-shortcut": "^2.4.1",
     "@tauri-apps/plugin-sql": "^2.6.0",
     "@tauri-apps/plugin-store": "^2.5.1",

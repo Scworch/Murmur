@@ -177,6 +177,24 @@ impl CapabilityStatus {
     }
 }
 
+#[derive(Clone)]
+struct WindowBehaviorState {
+    close_to_tray: Arc<AtomicBool>,
+    minimize_to_tray: Arc<AtomicBool>,
+}
+
+#[tauri::command]
+fn configure_window_behavior(
+    state: tauri::State<'_, WindowBehaviorState>,
+    close_to_tray: bool,
+    minimize_to_tray: bool,
+) {
+    state.close_to_tray.store(close_to_tray, Ordering::Release);
+    state
+        .minimize_to_tray
+        .store(minimize_to_tray, Ordering::Release);
+}
+
 fn restore_main_window<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
     if let Some(window) = app.get_webview_window("main") {
         if let Err(error) = window.unminimize() {
@@ -189,6 +207,16 @@ fn restore_main_window<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
             log::error!("Could not focus Murmur from the tray: {error}");
         }
     }
+}
+
+#[tauri::command]
+fn set_start_with_windows(enabled: bool) -> Result<bool, String> {
+    set_windows_startup_shortcut(enabled).map(|_| enabled)
+}
+
+#[tauri::command]
+fn get_start_with_windows() -> Result<bool, String> {
+    windows_startup_shortcut_exists()
 }
 
 pub fn run() {
@@ -435,7 +463,10 @@ pub fn run() {
             llm::install_llm_runtime,
             resource_manager::get_model_manager_status,
             resource_manager::clear_model_operation_queue,
-            resource_manager::set_model_manager_active
+            resource_manager::set_model_manager_active,
+            configure_window_behavior,
+            set_start_with_windows,
+            get_start_with_windows
         ])
         .setup(|app| {
             use tauri::WindowEvent;
@@ -477,11 +508,16 @@ pub fn run() {
                     "../icons/native-icon.png"
                 ))?)?;
                 let window_to_hide = window.clone();
+                let window_app = app.handle().clone();
                 window.on_window_event(move |event| {
                     if let WindowEvent::CloseRequested { api, .. } = event {
-                        api.prevent_close();
-                        if let Err(error) = window_to_hide.hide() {
-                            log::error!("Could not hide Murmur to the system tray: {error}");
+                        if let Some(state) = window_app.try_state::<WindowBehaviorState>() {
+                            if state.close_to_tray.load(Ordering::Acquire) {
+                                api.prevent_close();
+                                if let Err(error) = window_to_hide.hide() {
+                                    log::error!("Could not hide Murmur to the system tray: {error}");
+                                }
+                            }
                         }
                     }
                 });
@@ -491,6 +527,10 @@ pub fn run() {
                 log::error!("Could not update the Murmur Windows Search shortcut: {error}");
             }
 
+            app.manage(WindowBehaviorState {
+                close_to_tray: Arc::new(AtomicBool::new(true)),
+                minimize_to_tray: Arc::new(AtomicBool::new(false)),
+            });
             app.manage(RuntimeStatus {
                 microphone: CapabilityStatus::not_configured("Checking input devices"),
                 tray: CapabilityStatus::ready("Active"),
@@ -568,4 +608,63 @@ fn create_start_menu_shortcut() -> Result<(), String> {
 #[cfg(not(windows))]
 fn create_start_menu_shortcut() -> Result<(), String> {
     Ok(())
+}
+
+#[cfg(windows)]
+fn windows_startup_shortcut_path() -> Result<std::path::PathBuf, String> {
+    use std::{env, path::PathBuf};
+    let app_data = env::var_os("APPDATA").map(PathBuf::from).ok_or_else(|| {
+        "The current user's roaming AppData directory is unavailable.".to_string()
+    })?;
+    Ok(app_data
+        .join("Microsoft")
+        .join("Windows")
+        .join("Start Menu")
+        .join("Programs")
+        .join("Startup")
+        .join("Murmur.lnk"))
+}
+
+#[cfg(windows)]
+fn set_windows_startup_shortcut(enabled: bool) -> Result<(), String> {
+    use mslnk::ShellLink;
+    use std::env;
+    let path = windows_startup_shortcut_path()?;
+    if enabled {
+        if let Some(parent) = path.parent() {
+            std::fs::create_dir_all(parent).map_err(|error| error.to_string())?;
+        }
+        let executable = env::current_exe().map_err(|error| error.to_string())?;
+        let executable_path = executable
+            .to_str()
+            .ok_or_else(|| "The Murmur executable path is not valid Unicode.".to_string())?
+            .to_string();
+        let mut shortcut = ShellLink::new(&executable).map_err(|error| error.to_string())?;
+        shortcut.set_name(Some("Murmur".to_string()));
+        shortcut.set_icon_location(Some(executable_path));
+        shortcut.set_arguments(Some("--minimized".to_string()));
+        shortcut
+            .create_lnk(path)
+            .map_err(|error| format!("Could not enable Windows startup: {error}"))
+    } else if path.exists() {
+        std::fs::remove_file(path)
+            .map_err(|error| format!("Could not disable Windows startup: {error}"))
+    } else {
+        Ok(())
+    }
+}
+
+#[cfg(windows)]
+fn windows_startup_shortcut_exists() -> Result<bool, String> {
+    Ok(windows_startup_shortcut_path()?.is_file())
+}
+
+#[cfg(not(windows))]
+fn set_windows_startup_shortcut(_enabled: bool) -> Result<(), String> {
+    Err("Start with Windows is available only on Windows.".to_string())
+}
+
+#[cfg(not(windows))]
+fn windows_startup_shortcut_exists() -> Result<bool, String> {
+    Ok(false)
 }

@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import type {
   AppSettings,
   AsrCapabilities,
@@ -14,6 +14,11 @@ import type {
 import { StatusChip, type StatusTone } from '../components/StatusChip'
 import { LlmSettingsSection } from '../components/LlmSettingsSection'
 import { useTranslate } from '../i18n'
+import {
+  configureWindowBehavior,
+  getStartWithWindows,
+  setStartWithWindows,
+} from '../commands/runtime'
 
 interface SettingsPageProps {
   preferencesStatus: LoadStatus
@@ -153,6 +158,35 @@ export function SettingsPage({
   onCancelAsrModelDownload,
 }: SettingsPageProps) {
   const t = useTranslate()
+  const [startupError, setStartupError] = useState<string | null>(null)
+  useEffect(() => {
+    if (!isDesktopApp) return
+    let active = true
+    void getStartWithWindows()
+      .then((enabled) => {
+        if (active && enabled !== settings.startWithWindows) {
+          onSettingsChange({ startWithWindows: enabled })
+        }
+      })
+      .catch((reason: unknown) => {
+        if (active) setStartupError(reason instanceof Error ? reason.message : String(reason))
+      })
+    return () => {
+      active = false
+    }
+  }, [isDesktopApp, onSettingsChange, settings.startWithWindows])
+
+  useEffect(() => {
+    if (!isDesktopApp) return
+    let active = true
+    void configureWindowBehavior(settings.closeToTray, settings.minimizeToTray)
+      .catch((reason: unknown) => {
+        if (active) setStartupError(reason instanceof Error ? reason.message : String(reason))
+      })
+    return () => {
+      active = false
+    }
+  }, [isDesktopApp, settings.closeToTray, settings.minimizeToTray])
   const capturing = audioStatus.state === 'capturing'
   const selectedDeviceExists = audioDevices.some((device) => device.id === settings.microphone)
   const asrBusy = asrStatus.state === 'downloading'
@@ -487,6 +521,55 @@ export function SettingsPage({
               </select>
             </AudioSettingRow>
             <AudioSettingRow
+              label="Start with Windows"
+              detail="Create a Windows startup shortcut for Murmur."
+            >
+              <input
+                type="checkbox"
+                checked={settings.startWithWindows}
+                disabled={!isDesktopApp}
+                onChange={(event) => {
+                  const enabled = event.currentTarget.checked
+                  void setStartWithWindows(enabled)
+                    .then((saved) => {
+                      onSettingsChange({ startWithWindows: saved })
+                      setStartupError(null)
+                    })
+                    .catch((reason: unknown) => setStartupError(reason instanceof Error ? reason.message : String(reason)))
+                }}
+              />
+            </AudioSettingRow>
+            <AudioSettingRow
+              label="Start minimized"
+              detail="Hide the main window when Murmur starts."
+            >
+              <input
+                type="checkbox"
+                checked={settings.startMinimized}
+                onChange={(event) => onSettingsChange({ startMinimized: event.currentTarget.checked })}
+              />
+            </AudioSettingRow>
+            <AudioSettingRow
+              label="Close to tray"
+              detail="Keep Murmur running when the main window is closed."
+            >
+              <input
+                type="checkbox"
+                checked={settings.closeToTray}
+                onChange={(event) => onSettingsChange({ closeToTray: event.currentTarget.checked })}
+              />
+            </AudioSettingRow>
+            <AudioSettingRow
+              label="Minimize to tray"
+              detail="Hide the main window to the tray instead of the taskbar."
+            >
+              <input
+                type="checkbox"
+                checked={settings.minimizeToTray}
+                onChange={(event) => onSettingsChange({ minimizeToTray: event.currentTarget.checked })}
+              />
+            </AudioSettingRow>
+            <AudioSettingRow
               label="Performance mode"
               detail="Automatic recommendations balance VRAM, RAM, GPU load, and model context."
             >
@@ -551,14 +634,9 @@ export function SettingsPage({
               />
             </AudioSettingRow>
           </div>
+          {startupError ? <p className="inline-error" role="alert">{startupError}</p> : null}
           <dl className="settings-list">
             <SettingRow label="Interface" value="Dark" detail="The dark interface is the only supported theme." />
-            <SettingRow
-              label="Start minimized"
-              value="Unavailable in this build"
-              detail="Startup behavior is not implemented."
-              tone="warning"
-            />
             <SettingRow
               label="Global shortcut"
               value={statusDetail(runtimeStatus?.globalShortcut, runtimeStatusState, 'Desktop app required', t)}
