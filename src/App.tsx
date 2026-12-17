@@ -6,6 +6,7 @@ import { HomePage } from './pages/HomePage'
 import { SessionsPage } from './pages/SessionsPage'
 import { SettingsPage } from './pages/SettingsPage'
 import { ResourceStatusBar } from './components/ResourceStatusBar'
+import { InterfaceLanguageProvider } from './components/InterfaceLanguageProvider'
 import { initializeDatabase } from './database/client'
 import { getBuildInfo, getRuntimeStatus } from './commands/runtime'
 import { DEFAULT_SETTINGS, settingsStore } from './configuration/settings'
@@ -33,7 +34,7 @@ function App() {
   const audio = useAudioEngine(isDesktopApp, appSettings)
   const asr = useAsr(isDesktopApp)
   const resourceMetrics = useResourceMetrics(isDesktopApp)
-  const elementPicker = useElementPicker(page)
+  const elementPicker = useElementPicker(page, appSettings.interfaceLanguage)
 
   const updateSettings = useCallback((updates: Partial<typeof DEFAULT_SETTINGS>) => {
     setAppSettings((current) => ({ ...current, ...updates }))
@@ -72,6 +73,7 @@ function App() {
         const mergedSettings = { ...DEFAULT_SETTINGS, ...savedSettings }
         setAppSettings({
           ...mergedSettings,
+          interfaceLanguage: mergedSettings.interfaceLanguage === 'ru' ? 'ru' : 'en',
           microphone: mergedSettings.microphone || 'default',
           asrBackend: ['auto', 'cuda', 'cpu'].includes(mergedSettings.asrBackend)
             ? mergedSettings.asrBackend
@@ -126,88 +128,92 @@ function App() {
   }, [appSettings, isDesktopApp, settingsLoaded])
 
   return (
-    <main
-      className={`app-shell${elementPicker.active ? ' element-picker-active' : ''}`}
-      data-debug-name="Application shell"
-      onPointerMove={elementPicker.active ? elementPicker.onPointerMove : undefined}
-      onPointerLeave={elementPicker.active ? elementPicker.onPointerLeave : undefined}
-      onClickCapture={elementPicker.active ? elementPicker.onClickCapture : undefined}
-    >
-      <Sidebar page={page} onNavigate={setPage} runtimeStatusState={runtimeStatusState} />
-      {elementPicker.hovered ? (
-        <div
-          className="element-picker-highlight"
-          aria-hidden="true"
-          style={{
-            top: elementPicker.hovered.bounds.top,
-            left: elementPicker.hovered.bounds.left,
-            width: elementPicker.hovered.bounds.width,
-            height: elementPicker.hovered.bounds.height,
-          }}
-        >
-          <span>{elementPicker.hovered.label}</span>
+    <InterfaceLanguageProvider language={appSettings.interfaceLanguage}>
+      <main
+        className={`app-shell${elementPicker.active ? ' element-picker-active' : ''}`}
+        data-debug-name="Layout / Application shell"
+        lang={appSettings.interfaceLanguage}
+        onPointerMove={elementPicker.active ? elementPicker.onPointerMove : undefined}
+        onPointerLeave={elementPicker.active ? elementPicker.onPointerLeave : undefined}
+        onClickCapture={elementPicker.active ? elementPicker.onClickCapture : undefined}
+      >
+        <Sidebar page={page} onNavigate={setPage} runtimeStatusState={runtimeStatusState} />
+        {elementPicker.hovered ? (
+          <div
+            className="element-picker-highlight"
+            data-picker-control
+            aria-hidden="true"
+            style={{
+              top: elementPicker.hovered.bounds.top,
+              left: elementPicker.hovered.bounds.left,
+              width: elementPicker.hovered.bounds.width,
+              height: elementPicker.hovered.bounds.height,
+            }}
+          >
+            <span>{elementPicker.hovered.label}</span>
+          </div>
+        ) : null}
+        <div className="workspace-shell" data-debug-name="Layout / Workspace and status bar">
+          <section className="workspace" data-debug-name="Layout / Scrollable content">
+            {page === 'home' ? (
+              <HomePage
+                databaseStatus={databaseStatus}
+                databaseError={databaseError}
+                runtimeStatusState={runtimeStatusState}
+                runtimeStatus={runtimeStatus}
+                runtimeError={runtimeError}
+                asrStatus={asr.status}
+                asrStatusState={asr.statusState}
+                transcripts={asr.transcripts}
+                asrError={asr.error}
+                isDesktopApp={isDesktopApp}
+                audioStatus={audio.status}
+                audioMeter={audio.meter}
+                audioSegments={audio.segments}
+                audioError={audio.error}
+                audioDeviceStatus={audio.deviceStatus}
+                audioDevices={audio.devices}
+                onStartCapture={audio.start}
+                onStopCapture={audio.stop}
+              />
+            ) : null}
+            {page === 'sessions' ? <SessionsPage /> : null}
+            {page === 'settings' ? (
+              <SettingsPage
+                preferencesStatus={preferencesStatus}
+                preferencesError={preferencesError}
+                runtimeStatusState={runtimeStatusState}
+                runtimeStatus={runtimeStatus}
+                runtimeError={runtimeError}
+                buildInfoStatus={buildInfoStatus}
+                buildInfo={buildInfo}
+                buildInfoError={buildInfoError}
+                asrStatus={asr.status}
+                asrStatusState={asr.statusState}
+                asrCapabilities={asr.capabilities}
+                asrError={asr.error}
+                isDesktopApp={isDesktopApp}
+                settings={appSettings}
+                onSettingsChange={updateSettings}
+                audioDevices={audio.devices}
+                audioDeviceStatus={audio.deviceStatus}
+                audioStatus={audio.status}
+                audioError={audio.error}
+                onRefreshAudioDevices={audio.refreshDevices}
+                onDownloadAsrModel={asr.download}
+                onLoadAsrModel={asr.load}
+                onUnloadAsrModel={asr.unload}
+              />
+            ) : null}
+          </section>
+          <ResourceStatusBar
+            metrics={resourceMetrics}
+            isDesktopApp={isDesktopApp}
+            elementPicker={elementPicker}
+          />
         </div>
-      ) : null}
-      <div className="workspace-shell">
-        <section className="workspace">
-          {page === 'home' ? (
-            <HomePage
-              databaseStatus={databaseStatus}
-              databaseError={databaseError}
-              runtimeStatusState={runtimeStatusState}
-              runtimeStatus={runtimeStatus}
-              runtimeError={runtimeError}
-              asrStatus={asr.status}
-              asrStatusState={asr.statusState}
-              transcripts={asr.transcripts}
-              asrError={asr.error}
-              isDesktopApp={isDesktopApp}
-              audioStatus={audio.status}
-              audioMeter={audio.meter}
-              audioSegments={audio.segments}
-              audioError={audio.error}
-              audioDeviceStatus={audio.deviceStatus}
-              audioDevices={audio.devices}
-              onStartCapture={audio.start}
-              onStopCapture={audio.stop}
-            />
-          ) : null}
-          {page === 'sessions' ? <SessionsPage /> : null}
-          {page === 'settings' ? (
-            <SettingsPage
-              preferencesStatus={preferencesStatus}
-              preferencesError={preferencesError}
-              runtimeStatusState={runtimeStatusState}
-              runtimeStatus={runtimeStatus}
-              runtimeError={runtimeError}
-              buildInfoStatus={buildInfoStatus}
-              buildInfo={buildInfo}
-              buildInfoError={buildInfoError}
-              asrStatus={asr.status}
-              asrStatusState={asr.statusState}
-              asrCapabilities={asr.capabilities}
-              asrError={asr.error}
-              isDesktopApp={isDesktopApp}
-              settings={appSettings}
-              onSettingsChange={updateSettings}
-              audioDevices={audio.devices}
-              audioDeviceStatus={audio.deviceStatus}
-              audioStatus={audio.status}
-              audioError={audio.error}
-              onRefreshAudioDevices={audio.refreshDevices}
-              onDownloadAsrModel={asr.download}
-              onLoadAsrModel={asr.load}
-              onUnloadAsrModel={asr.unload}
-            />
-          ) : null}
-        </section>
-        <ResourceStatusBar
-          metrics={resourceMetrics}
-          isDesktopApp={isDesktopApp}
-          elementPicker={elementPicker}
-        />
-      </div>
-    </main>
+      </main>
+    </InterfaceLanguageProvider>
   )
 }
 

@@ -51,6 +51,7 @@ export interface TranscriptUpdate {
 }
 
 export interface AppSettings {
+  interfaceLanguage: 'en' | 'ru'
   microphone: string
   vadEnabled: boolean
   vadThreshold: number
@@ -120,6 +121,8 @@ export interface ResourceMetrics {
 export interface ProcessResourceMetrics {
   pid: number
   name: string
+  processType: string | null
+  parentPid: number | null
   cpuPercent: number
   gpuPercent: number | null
   ramBytes: number

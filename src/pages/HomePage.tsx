@@ -1,5 +1,6 @@
 import { Icon } from '../components/Icon'
 import { StatusChip, type StatusTone } from '../components/StatusChip'
+import { useInterfaceLanguage, useTranslate } from '../i18n'
 import type {
   AudioDevice,
   AudioMeter,
@@ -37,19 +38,20 @@ function capabilityDetail(
   capability: CapabilityStatus | undefined,
   loadStatus: LoadStatus,
   unavailableDetail: string,
+  translate: (message: string) => string,
 ): string {
-  if (capability) return capability.detail
-  if (loadStatus === 'loading') return 'Checking desktop runtime'
-  if (loadStatus === 'unavailable') return unavailableDetail
-  return 'Status unavailable'
+  if (capability) return translate(capability.detail)
+  if (loadStatus === 'loading') return translate('Checking desktop runtime')
+  if (loadStatus === 'unavailable') return translate(unavailableDetail)
+  return translate('Status unavailable')
 }
 
-function databaseLabel(status: LoadStatus): string {
+function databaseLabel(status: LoadStatus, translate: (message: string) => string): string {
   switch (status) {
-    case 'loading': return 'Checking…'
-    case 'ready': return 'Connected'
-    case 'error': return 'Unavailable'
-    case 'unavailable': return 'Desktop app required'
+    case 'loading': return translate('Checking…')
+    case 'ready': return translate('Connected')
+    case 'error': return translate('Unavailable')
+    case 'unavailable': return translate('Desktop app required')
   }
 }
 
@@ -85,7 +87,7 @@ function formatClock(milliseconds: number): string {
 
 function WatchRow({ label, value, tone }: { label: string; value: string; tone: StatusTone }) {
   return (
-    <div className={`watch-row tone-${tone}`} data-debug-name={`${label} diagnostic row`}>
+    <div className={`watch-row tone-${tone}`} data-debug-name={`Page / Home / Input monitor / Metric / ${label}`}>
       <dt>{label}</dt>
       <dd><span className="watch-dot" aria-hidden="true" />{value}</dd>
     </div>
@@ -93,11 +95,12 @@ function WatchRow({ label, value, tone }: { label: string; value: string; tone: 
 }
 
 function PipelineStep({ label, value, tone }: { label: string; value: string; tone: StatusTone }) {
+  const t = useTranslate()
   return (
-    <li className={`pipeline-step tone-${tone}`} data-debug-name={`${label} pipeline step`}>
+    <li className={`pipeline-step tone-${tone}`} data-debug-name={`Page / Home / Capture pipeline / ${label}`}>
       <span className="pipeline-marker" aria-hidden="true" />
       <div>
-        <strong>{label}</strong>
+        <strong>{t(label)}</strong>
         <span>{value}</span>
       </div>
     </li>
@@ -124,19 +127,23 @@ export function HomePage({
   onStartCapture,
   onStopCapture,
 }: HomePageProps) {
+  const t = useTranslate()
+  const language = useInterfaceLanguage()
   const capturing = audioStatus.state === 'capturing'
   const microphoneDetail = capturing
-    ? `${audioStatus.deviceName ?? 'Microphone'} · ${audioStatus.inputSampleRate ?? 0} Hz`
+    ? `${audioStatus.deviceName ?? t('Microphone')} · ${audioStatus.inputSampleRate ?? 0} Hz`
     : audioStatus.state === 'error'
-      ? audioStatus.detail
+      ? t(audioStatus.detail)
       : audioDeviceStatus === 'loading'
-        ? 'Checking input devices'
+        ? t('Checking input devices')
         : audioDevices.length > 0
-          ? `${audioDevices.length} input device${audioDevices.length === 1 ? '' : 's'} available`
+          ? language === 'ru'
+            ? `Доступно ${audioDevices.length} ${audioDevices.length === 1 ? 'устройство ввода' : 'устройств ввода'}`
+            : `${audioDevices.length} input device${audioDevices.length === 1 ? '' : 's'} available`
           : isDesktopApp
-            ? 'No input devices found'
-            : 'Desktop app required'
-  const asrDetail = asrStatusState === 'loading' ? 'Checking Whisper runtime' : asrStatus.detail
+            ? t('No input devices found')
+            : t('Desktop app required')
+  const asrDetail = asrStatusState === 'loading' ? t('Checking Whisper runtime') : t(asrStatus.detail)
   const databaseTone = loadTone(databaseStatus)
   const micTone = audioTone(audioStatus, audioDeviceStatus)
   const asrTone: StatusTone = asrStatusState === 'loading'
@@ -153,27 +160,31 @@ export function HomePage({
   }
 
   return (
-    <div className="page home-page" data-debug-name="Capture page">
-      <header className="page-heading">
+    <div className="page home-page" data-debug-name="Page / Home / Workspace">
+      <header className="page-heading" data-debug-name="Page / Home / Header">
         <div>
-          <h1>Capture</h1>
-          <p className="page-description">Local voice notes for development sessions.</p>
+          <h1>{t('Capture')}</h1>
+          <p className="page-description">{t('Local voice notes for development sessions.')}</p>
         </div>
         <StatusChip
-          label="Microphone input"
+          label={t('Microphone input')}
           detail={microphoneDetail}
           tone={micTone}
         />
       </header>
 
       <div className="home-grid">
-        <section className="trace-inspector" data-debug-name="Capture trace" aria-labelledby="trace-title">
+        <section
+          className="trace-inspector"
+          data-debug-name="Page / Home / Capture trace"
+          aria-labelledby="trace-title"
+        >
           <header className="trace-header">
-            <h2 id="trace-title">Capture trace</h2>
-            <span className="trace-session-state">{capturing ? 'CAPTURE ACTIVE' : 'NO ACTIVE SESSION'}</span>
+            <h2 id="trace-title">{t('Capture trace')}</h2>
+            <span className="trace-session-state">{t(capturing ? 'CAPTURE ACTIVE' : 'NO ACTIVE SESSION')}</span>
           </header>
 
-          <ol className="pipeline-list" aria-label="Capture pipeline status">
+          <ol className="pipeline-list" aria-label={t('Capture pipeline status')}>
             <PipelineStep
               label="Audio input"
               value={microphoneDetail}
@@ -181,7 +192,7 @@ export function HomePage({
             />
             <PipelineStep
               label="Local session"
-              value={databaseLabel(databaseStatus)}
+              value={databaseLabel(databaseStatus, t)}
               tone={databaseTone}
             />
             <PipelineStep
@@ -191,47 +202,51 @@ export function HomePage({
             />
           </ol>
 
-          <section className="transcript-region" data-debug-name="Transcript" aria-labelledby="transcript-title">
+          <section
+            className="transcript-region"
+            data-debug-name="Page / Home / Transcript"
+            aria-labelledby="transcript-title"
+          >
             <div className="transcript-region-heading">
-              <h3 id="transcript-title">Transcript</h3>
+              <h3 id="transcript-title">{t('Transcript')}</h3>
               <span>
                 {asrStatus.modelLoaded
                   ? asrStatus.state === 'transcribing'
-                    ? 'TRANSCRIBING'
-                    : `LOCAL · ${asrStatus.backend?.toUpperCase() ?? 'READY'}`
+                    ? t('TRANSCRIBING')
+                    : `${t('LOCAL')} · ${t(asrStatus.backend?.toUpperCase() ?? 'READY')}`
                   : asrStatus.modelDownloaded
-                    ? 'MODEL READY TO LOAD'
-                    : 'MODEL NOT DOWNLOADED'}
+                    ? t('MODEL READY TO LOAD')
+                    : t('MODEL NOT DOWNLOADED')}
               </span>
             </div>
             {transcripts.length === 0 ? (
               <div className="transcript-empty" role="status">
                 <div className="trace-gutter" aria-hidden="true"><span /></div>
                 <div>
-                  <h3>No transcript segments</h3>
+                  <h3>{t('No transcript segments')}</h3>
                   <p>
                     {asrStatus.modelLoaded
                       ? capturing
-                        ? 'Speak into the selected microphone. Whisper will show preliminary text while it processes each speech segment.'
-                        : 'Start microphone capture to create a local transcript.'
-                      : 'Download and load Whisper from Settings to enable local transcription.'}
+                        ? t('Speak into the selected microphone. Whisper will show preliminary text while it processes each speech segment.')
+                        : t('Start microphone capture to create a local transcript.')
+                      : t('Download and load Whisper from Settings to enable local transcription.')}
                   </p>
                 </div>
               </div>
             ) : (
-              <ol className="transcript-list" aria-label="Recognized speech" aria-live="polite" aria-relevant="additions text">
+              <ol className="transcript-list" aria-label={t('Recognized speech')} aria-live="polite" aria-relevant="additions text">
                 {transcripts.map((transcript) => (
                   <li
                     className={`transcript-entry${transcript.isFinal ? ' is-final' : ' is-preliminary'}`}
-                    data-debug-name="Transcript entry"
+                    data-debug-name="Page / Home / Transcript / Segment"
                     key={transcript.segmentId}
                   >
                     <time className="transcript-entry-time">{formatClock(transcript.startMs)}</time>
-                    <p>{transcript.text || 'Recognizing…'}</p>
+                    <p>{transcript.text || t('Recognizing…')}</p>
                     <span className="transcript-entry-state">
                       {transcript.isFinal
-                        ? transcript.language?.toUpperCase() ?? 'FINAL'
-                        : 'PRELIMINARY'}
+                        ? transcript.language?.toUpperCase() ?? t('FINAL')
+                        : t('PRELIMINARY')}
                     </span>
                   </li>
                 ))}
@@ -239,23 +254,31 @@ export function HomePage({
             )}
           </section>
 
-          <section className="audio-diagnostics" data-debug-name="VAD segment diagnostics" aria-labelledby="audio-diagnostics-title">
+          <section
+            className="audio-diagnostics"
+            data-debug-name="Page / Home / VAD segment diagnostics"
+            aria-labelledby="audio-diagnostics-title"
+          >
             <header className="audio-diagnostics-heading">
-              <h3 id="audio-diagnostics-title">VAD segments</h3>
-              <span>{audioSegments.length.toString().padStart(2, '0')} DETECTED</span>
+              <h3 id="audio-diagnostics-title">{t('VAD segments')}</h3>
+              <span>{audioSegments.length.toString().padStart(2, '0')} {t('DETECTED')}</span>
             </header>
             {audioSegments.length === 0 ? (
               <p className="audio-diagnostics-empty">
                 {capturing && audioMeter?.vadEnabled
-                  ? 'Waiting for speech activity.'
+                  ? t('Waiting for speech activity.')
                   : capturing
-                    ? 'Capture is active; VAD is disabled.'
-                    : 'Start capture to inspect speech boundaries.'}
+                    ? t('Capture is active; VAD is disabled.')
+                    : t('Start capture to inspect speech boundaries.')}
               </p>
             ) : (
-              <ol className="audio-segment-list" aria-label="Detected speech segments">
+              <ol className="audio-segment-list" aria-label={t('Detected speech segments')}>
                 {audioSegments.slice(0, 5).map((segment) => (
-                  <li className="audio-segment" data-debug-name="VAD audio segment" key={segment.id}>
+                  <li
+                    className="audio-segment"
+                    data-debug-name="Page / Home / VAD segment diagnostics / Audio segment"
+                    key={segment.id}
+                  >
                     <span className="audio-segment-time">{formatClock(segment.startMs)}</span>
                     <div className="audio-waveform" aria-hidden="true">
                       {segment.waveform.map((amplitude, index) => (
@@ -265,15 +288,17 @@ export function HomePage({
                         />
                       ))}
                     </div>
-                    <span className="audio-segment-duration">{(segment.durationMs / 1000).toFixed(1)} s</span>
+                    <span className="audio-segment-duration">
+                      {(segment.durationMs / 1000).toFixed(1)} {language === 'ru' ? 'с' : 's'}
+                    </span>
                   </li>
                 ))}
               </ol>
             )}
           </section>
 
-          {audioError ? <p className="inline-error audio-inline-error" role="alert">{audioError}</p> : null}
-          {asrError ? <p className="inline-error audio-inline-error" role="alert">{asrError}</p> : null}
+          {audioError ? <p className="inline-error audio-inline-error" role="alert">{t(audioError)}</p> : null}
+          {asrError ? <p className="inline-error audio-inline-error" role="alert">{t(asrError)}</p> : null}
 
           <footer className="recording-controls">
             <button
@@ -281,37 +306,48 @@ export function HomePage({
               className={`record-button${capturing ? ' is-recording' : ''}`}
               disabled={!capturing && !canStart}
               onClick={toggleCapture}
-              title={capturing ? 'Stop microphone capture' : 'Start microphone capture'}
+              title={t(capturing ? 'Stop microphone capture' : 'Start microphone capture')}
+              data-debug-name="Page / Home / Capture control"
             >
               <Icon name={capturing ? 'stop' : 'record'} size={18} />
-              <span>{capturing ? 'Stop capture' : 'Start capture'}</span>
+              <span>{t(capturing ? 'Stop capture' : 'Start capture')}</span>
             </button>
             <div className="record-meta">
-              <strong>{capturing ? 'Capture active' : canStart ? 'Ready to capture' : 'Input unavailable'}</strong>
+              <strong>{t(capturing ? 'Capture active' : canStart ? 'Ready to capture' : 'Input unavailable')}</strong>
               <span>
                 {capturing
-                  ? 'Audio remains local and is not written to disk.'
+                  ? t('Audio remains local and is not written to disk.')
                   : isDesktopApp
                     ? microphoneDetail
-                    : 'Run Murmur as a desktop app to use the microphone.'}
+                    : t('Run Murmur as a desktop app to use the microphone.')}
               </span>
             </div>
           </footer>
         </section>
 
         <aside className="runtime-column">
-          <section className="inspector-panel audio-monitor" data-debug-name="Microphone input monitor" aria-labelledby="audio-monitor-title">
+          <section
+            className="inspector-panel audio-monitor"
+            data-debug-name="Page / Home / Input monitor"
+            aria-labelledby="audio-monitor-title"
+          >
             <header className="inspector-heading">
-              <h2 id="audio-monitor-title">Input monitor</h2>
+              <h2 id="audio-monitor-title">{t('Input monitor')}</h2>
               <span className={`runtime-label ${capturing ? 'tone-ready' : ''}`}>
-                {capturing ? 'LIVE' : audioStatus.state.toUpperCase()}
+                {t(capturing
+                  ? 'LIVE'
+                  : audioStatus.state === 'starting'
+                    ? 'Starting'
+                    : audioStatus.state === 'error'
+                      ? 'Error'
+                      : 'STOPPED')}
               </span>
             </header>
             <div className="meter-readout">
               <div
                 className="audio-level-track"
                 role="progressbar"
-                aria-label="Microphone input level"
+                aria-label={t('Microphone input level')}
                 aria-valuemin={0}
                 aria-valuemax={100}
                 aria-valuenow={Math.round(level * 100)}
@@ -319,14 +355,14 @@ export function HomePage({
                 <span style={{ width: `${Math.round(level * 100)}%` }} />
               </div>
               <div className="meter-level-meta">
-                <span>PEAK {((audioMeter?.peak ?? 0) * 100).toFixed(0)}%</span>
-                <span>RMS {((audioMeter?.rms ?? 0) * 100).toFixed(1)}%</span>
+                <span>{t('PEAK')} {((audioMeter?.peak ?? 0) * 100).toFixed(0)}%</span>
+                <span>{t('RMS')} {((audioMeter?.rms ?? 0) * 100).toFixed(1)}%</span>
               </div>
             </div>
             <dl className="watch-list">
               <WatchRow
                 label="vad.state"
-                value={!capturing ? 'Idle' : audioMeter?.vadEnabled ? audioMeter.speechActive ? 'Speech detected' : 'Listening' : 'Disabled'}
+                value={t(!capturing ? 'Idle' : audioMeter?.vadEnabled ? audioMeter.speechActive ? 'Speech detected' : 'Listening' : 'Disabled')}
                 tone={capturing && audioMeter?.speechActive ? 'ready' : capturing ? 'loading' : 'muted'}
               />
               <WatchRow
@@ -352,30 +388,36 @@ export function HomePage({
             </dl>
           </section>
 
-          <section className="inspector-panel" data-debug-name="Runtime watch" aria-labelledby="runtime-title">
+          <section
+            className="inspector-panel"
+            data-debug-name="Page / Home / Runtime status watch"
+            aria-labelledby="runtime-title"
+          >
             <header className="inspector-heading">
-              <h2 id="runtime-title">Runtime watch</h2>
-              <span className="runtime-label">{runtimeStatusState === 'ready' ? 'CONNECTED' : runtimeStatusState.toUpperCase()}</span>
+              <h2 id="runtime-title">{t('Runtime watch')}</h2>
+              <span className="runtime-label">
+                {t(runtimeStatusState === 'ready' ? 'CONNECTED' : runtimeStatusState.toUpperCase())}
+              </span>
             </header>
             <dl className="watch-list">
               <WatchRow
                 label="ai.runtime"
-                value={capabilityDetail(runtimeStatus?.aiRuntime, runtimeStatusState, 'AI runtime not implemented')}
+                value={capabilityDetail(runtimeStatus?.aiRuntime, runtimeStatusState, 'AI runtime not implemented', t)}
                 tone={capabilityTone(runtimeStatus?.aiRuntime, runtimeStatusState)}
               />
               <WatchRow
                 label="system.tray"
-                value={capabilityDetail(runtimeStatus?.tray, runtimeStatusState, 'Desktop app required')}
+                value={capabilityDetail(runtimeStatus?.tray, runtimeStatusState, 'Desktop app required', t)}
                 tone={capabilityTone(runtimeStatus?.tray, runtimeStatusState)}
               />
               <WatchRow
                 label="global.shortcut"
-                value={capabilityDetail(runtimeStatus?.globalShortcut, runtimeStatusState, 'Desktop app required')}
+                value={capabilityDetail(runtimeStatus?.globalShortcut, runtimeStatusState, 'Desktop app required', t)}
                 tone={capabilityTone(runtimeStatus?.globalShortcut, runtimeStatusState)}
               />
             </dl>
-            {databaseError ? <p className="inline-error" role="alert">Database unavailable: {databaseError}</p> : null}
-            {runtimeError ? <p className="inline-error" role="alert">Runtime status unavailable: {runtimeError}</p> : null}
+            {databaseError ? <p className="inline-error" role="alert">{t('Database unavailable')}: {t(databaseError)}</p> : null}
+            {runtimeError ? <p className="inline-error" role="alert">{t('Runtime status unavailable')}: {t(runtimeError)}</p> : null}
           </section>
         </aside>
       </div>

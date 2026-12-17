@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { isTauri } from '@tauri-apps/api/core'
 import { listSessions } from '../database/client'
+import { useInterfaceLanguage, useTranslate } from '../i18n'
 import type { SessionRecord } from '../types'
 
 type SessionsState =
@@ -23,6 +24,8 @@ async function fetchSessionsState(): Promise<SessionsState> {
 }
 
 export function SessionsPage() {
+  const t = useTranslate()
+  const language = useInterfaceLanguage()
   const [state, setState] = useState<SessionsState>(() =>
     isTauri() ? { status: 'loading' } : { status: 'unavailable' },
   )
@@ -44,21 +47,28 @@ export function SessionsPage() {
   }
 
   return (
-    <div className="page sessions-page" data-debug-name="Sessions page">
-      <header className="page-heading">
+    <div className="page sessions-page" data-debug-name="Page / Sessions / Workspace">
+      <header className="page-heading" data-debug-name="Page / Sessions / Header">
         <div>
-          <h1>Sessions</h1>
-          <p className="page-description">Saved locally on this device.</p>
+          <h1>{t('Sessions')}</h1>
+          <p className="page-description">{t('Saved locally on this device.')}</p>
         </div>
-        {state.status === 'empty' ? <span className="count-pill">0 sessions</span> : null}
-        {state.status === 'data' ? <span className="count-pill">{state.sessions.length} sessions</span> : null}
+        {state.status === 'empty' ? <span className="count-pill">{t('{count} sessions').replace('{count}', '0')}</span> : null}
+        {state.status === 'data' ? (
+          <span className="count-pill">{t('{count} sessions').replace('{count}', String(state.sessions.length))}</span>
+        ) : null}
       </header>
 
       {state.status === 'loading' ? (
-        <section className="state-panel sessions-loading" role="status" aria-live="polite">
+        <section
+          className="state-panel sessions-loading"
+          role="status"
+          aria-live="polite"
+          data-debug-name="Page / Sessions / Loading state"
+        >
           <div className="loading-copy">
-            <strong>Loading sessions</strong>
-            <span>Reading saved sessions from the local database.</span>
+            <strong>{t('Loading sessions')}</strong>
+            <span>{t('Reading saved sessions from the local database.')}</span>
           </div>
           <div className="loading-rows" aria-hidden="true">
             <div className="skeleton-row"><span /><span /><span /></div>
@@ -68,28 +78,36 @@ export function SessionsPage() {
         </section>
       ) : null}
       {state.status === 'unavailable' ? (
-        <section className="state-panel tone-warning" role="status">
+        <section
+          className="state-panel tone-warning"
+          role="status"
+          data-debug-name="Page / Sessions / Storage unavailable state"
+        >
           <span className="state-mark" aria-hidden="true" />
-          <h2>Desktop app required</h2>
-          <p>Session history uses Murmur’s local SQLite database. This browser preview does not have desktop storage access.</p>
+          <h2>{t('Desktop app required')}</h2>
+          <p>{t('Session history uses Murmur’s local SQLite database. This browser preview does not have desktop storage access.')}</p>
         </section>
       ) : null}
       {state.status === 'empty' ? (
-        <section className="state-panel empty-sessions" role="status">
+        <section
+          className="state-panel empty-sessions"
+          role="status"
+          data-debug-name="Page / Sessions / Empty state"
+        >
           <div className="trace-gutter" aria-hidden="true"><span /></div>
-          <h2>No saved sessions</h2>
-          <p>Session records will appear here when audio capture is implemented.</p>
+          <h2>{t('No saved sessions')}</h2>
+          <p>{t('Session records will appear here when audio capture is implemented.')}</p>
         </section>
       ) : (
         state.status === 'data' ? (
-          <table className="sessions-table" data-debug-name="Session history table">
-            <caption className="sr-only">Sessions saved in the local database</caption>
+          <table className="sessions-table" data-debug-name="Page / Sessions / History table">
+            <caption className="sr-only">{t('Sessions saved in the local database')}</caption>
             <thead>
               <tr>
-                <th scope="col">Session</th>
-                <th scope="col">Started</th>
-                <th scope="col">Status</th>
-                <th scope="col">Duration</th>
+                <th scope="col">{t('Session')}</th>
+                <th scope="col">{t('Started')}</th>
+                <th scope="col">{t('Status')}</th>
+                <th scope="col">{t('Duration')}</th>
               </tr>
             </thead>
             <tbody>
@@ -97,14 +115,14 @@ export function SessionsPage() {
                 const startedAt = new Date(session.started_at)
                 const startedLabel = Number.isNaN(startedAt.getTime())
                   ? session.started_at
-                  : startedAt.toLocaleString()
+                  : startedAt.toLocaleString(language === 'ru' ? 'ru-RU' : 'en-US')
 
                 return (
-                  <tr data-debug-name="Saved session row" key={session.id}>
+                  <tr data-debug-name="Page / Sessions / History table / Session row" key={session.id}>
                     <td><strong>{session.title}</strong></td>
-                    <td><span className="session-cell-label">Started</span><time dateTime={session.started_at}>{startedLabel}</time></td>
-                    <td><span className="session-cell-label">Status</span><span className="session-status">{session.status}</span></td>
-                    <td><span className="session-cell-label">Duration</span>{session.duration_seconds}s</td>
+                    <td><span className="session-cell-label">{t('Started')}</span><time dateTime={session.started_at}>{startedLabel}</time></td>
+                    <td><span className="session-cell-label">{t('Status')}</span><span className="session-status">{t(session.status)}</span></td>
+                    <td><span className="session-cell-label">{t('Duration')}</span>{session.duration_seconds} {language === 'ru' ? 'с' : 's'}</td>
                   </tr>
                 )
               })}
@@ -113,12 +131,21 @@ export function SessionsPage() {
         ) : null
       )}
       {state.status === 'error' ? (
-        <section className="state-panel session-error" role="alert">
+        <section
+          className="state-panel session-error"
+          role="alert"
+          data-debug-name="Page / Sessions / Load error"
+        >
           <span className="state-mark" aria-hidden="true" />
-          <h2>Couldn’t load sessions</h2>
-          <p>{state.message}</p>
-          <button type="button" className="retry-button" onClick={retrySessions}>
-            Try again
+          <h2>{t('Couldn’t load sessions')}</h2>
+          <p>{t(state.message)}</p>
+          <button
+            type="button"
+            className="retry-button"
+            onClick={retrySessions}
+            data-debug-name="Page / Sessions / Retry loading"
+          >
+            {t('Try again')}
           </button>
         </section>
       ) : null}

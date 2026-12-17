@@ -31,6 +31,8 @@ pub struct ResourceMetrics {
 pub struct ProcessResourceMetrics {
     pub pid: u32,
     pub name: String,
+    pub process_type: Option<String>,
+    pub parent_pid: Option<u32>,
     pub cpu_percent: f32,
     pub gpu_percent: Option<f32>,
     pub ram_bytes: u64,
@@ -141,6 +143,10 @@ fn monitor_resources(app: AppHandle, stop: Arc<AtomicBool>) {
                 Some(ProcessResourceMetrics {
                     pid: pid_u32,
                     name: process.name().to_string_lossy().into_owned(),
+                    process_type: process_type_from_command(process.cmd()),
+                    parent_pid: process
+                        .parent()
+                        .and_then(|parent| u32::try_from(parent.as_u32()).ok()),
                     cpu_percent: (process.cpu_usage() / cpu_count).max(0.0),
                     gpu_percent: gpu_usage_by_pid
                         .as_ref()
@@ -206,6 +212,40 @@ fn collect_process_tree(system: &System, root_pid: Pid) -> HashSet<Pid> {
         if tree.len() == initial_size {
             return tree;
         }
+    }
+}
+
+fn process_type_from_command(command: &[std::ffi::OsString]) -> Option<String> {
+    command.iter().find_map(|argument| {
+        let argument = argument.to_string_lossy();
+        argument
+            .strip_prefix("--type=")
+            .filter(|process_type| !process_type.is_empty())
+            .map(str::to_owned)
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::process_type_from_command;
+    use std::ffi::OsString;
+
+    #[test]
+    fn identifies_browser_process_roles_without_exposing_command_arguments() {
+        let command = [
+            OsString::from("msedgewebview2.exe"),
+            OsString::from("--embedded-browser-webview=1"),
+            OsString::from("--type=renderer"),
+        ];
+
+        assert_eq!(
+            process_type_from_command(&command),
+            Some("renderer".to_string())
+        );
+        assert_eq!(
+            process_type_from_command(&[OsString::from("murmur.exe")]),
+            None
+        );
     }
 }
 

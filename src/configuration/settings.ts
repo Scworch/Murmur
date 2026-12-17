@@ -2,6 +2,7 @@ import { Store } from '@tauri-apps/plugin-store'
 import type { AppSettings } from '../types'
 
 export const DEFAULT_SETTINGS: AppSettings = {
+  interfaceLanguage: 'en',
   microphone: 'default',
   vadEnabled: true,
   vadThreshold: 0.5,

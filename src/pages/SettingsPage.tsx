@@ -11,6 +11,7 @@ import type {
   RuntimeStatus,
 } from '../types'
 import { StatusChip, type StatusTone } from '../components/StatusChip'
+import { useTranslate } from '../i18n'
 
 interface SettingsPageProps {
   preferencesStatus: LoadStatus
@@ -38,11 +39,16 @@ interface SettingsPageProps {
   onUnloadAsrModel: () => Promise<void>
 }
 
-function statusDetail(status: CapabilityStatus | undefined, loadStatus: LoadStatus, unavailableDetail: string): string {
-  if (status) return status.detail
-  if (loadStatus === 'loading') return 'Checking desktop runtime'
-  if (loadStatus === 'unavailable') return unavailableDetail
-  return 'Status unavailable'
+function statusDetail(
+  status: CapabilityStatus | undefined,
+  loadStatus: LoadStatus,
+  unavailableDetail: string,
+  translate: (message: string) => string,
+): string {
+  if (status) return translate(status.detail)
+  if (loadStatus === 'loading') return translate('Checking desktop runtime')
+  if (loadStatus === 'unavailable') return translate(unavailableDetail)
+  return translate('Status unavailable')
 }
 
 function loadTone(status: LoadStatus): StatusTone {
@@ -73,23 +79,24 @@ function SettingRow({
   detail?: string
   tone?: StatusTone
 }) {
+  const t = useTranslate()
   return (
-    <div className={`settings-row tone-${tone}`} data-debug-name={`${label} setting row`}>
-      <dt>{label}</dt>
+    <div className={`settings-row tone-${tone}`} data-debug-name={`Settings / Application / ${label} row`}>
+      <dt>{t(label)}</dt>
       <dd>
-        <strong>{value}</strong>
-        {detail ? <small>{detail}</small> : null}
+        <strong>{t(value)}</strong>
+        {detail ? <small>{t(detail)}</small> : null}
       </dd>
     </div>
   )
 }
 
-function preferencesLabel(status: LoadStatus): string {
+function preferencesLabel(status: LoadStatus, translate: (message: string) => string): string {
   switch (status) {
-    case 'loading': return 'Checking local preferences'
-    case 'ready': return 'Local preferences available'
-    case 'error': return 'Preferences unavailable'
-    case 'unavailable': return 'Desktop app required'
+    case 'loading': return translate('Checking local preferences')
+    case 'ready': return translate('Local preferences available')
+    case 'error': return translate('Preferences unavailable')
+    case 'unavailable': return translate('Desktop app required')
   }
 }
 
@@ -102,11 +109,12 @@ function AudioSettingRow({
   detail: string
   children: ReactNode
 }) {
+  const t = useTranslate()
   return (
-    <div className="settings-control-row" data-debug-name={`${label} setting`}>
+    <div className="settings-control-row" data-debug-name={`Settings / ${label} setting`}>
       <div className="settings-control-copy">
-        <strong>{label}</strong>
-        <small>{detail}</small>
+        <strong>{t(label)}</strong>
+        <small>{t(detail)}</small>
       </div>
       <div className="settings-control-input">{children}</div>
     </div>
@@ -138,6 +146,7 @@ export function SettingsPage({
   onLoadAsrModel,
   onUnloadAsrModel,
 }: SettingsPageProps) {
+  const t = useTranslate()
   const capturing = audioStatus.state === 'capturing'
   const selectedDeviceExists = audioDevices.some((device) => device.id === settings.microphone)
   const asrBusy = asrStatus.state === 'downloading'
@@ -148,29 +157,34 @@ export function SettingsPage({
     : 0
   const modelSize = asrCapabilities
     ? `${(asrCapabilities.modelSizeBytes / 1_073_741_824).toFixed(2)} GiB`
-    : 'about 1.51 GiB'
+    : '1.51 GiB'
+  const modelSizeLabel = t('about {size}').replace('{size}', modelSize)
 
   return (
-    <div className="page settings-page" data-debug-name="Settings page">
-      <header className="page-heading">
+    <div className="page settings-page" data-debug-name="Page / Settings / Workspace">
+      <header className="page-heading" data-debug-name="Page / Settings / Header">
         <div>
-          <h1>Settings</h1>
-          <p className="page-description">Current configuration and capability status.</p>
+          <h1>{t('Settings')}</h1>
+          <p className="page-description">{t('Current configuration and capability status.')}</p>
         </div>
-        <StatusChip label="Preferences" detail={preferencesLabel(preferencesStatus)} tone={loadTone(preferencesStatus)} />
+        <StatusChip
+          label={t('Preferences')}
+          detail={preferencesLabel(preferencesStatus, t)}
+          tone={loadTone(preferencesStatus)}
+        />
       </header>
 
-      {preferencesError ? <p className="inline-error" role="alert">Local preferences unavailable: {preferencesError}</p> : null}
-      {runtimeError ? <p className="inline-error" role="alert">Runtime status unavailable: {runtimeError}</p> : null}
-      {audioError ? <p className="inline-error" role="alert">{audioError}</p> : null}
-      {asrError ? <p className="inline-error" role="alert">{asrError}</p> : null}
+      {preferencesError ? <p className="inline-error" role="alert">{t('Local preferences unavailable')}: {t(preferencesError)}</p> : null}
+      {runtimeError ? <p className="inline-error" role="alert">{t('Runtime status unavailable')}: {t(runtimeError)}</p> : null}
+      {audioError ? <p className="inline-error" role="alert">{t(audioError)}</p> : null}
+      {asrError ? <p className="inline-error" role="alert">{t(asrError)}</p> : null}
 
       <div className="settings-layout">
         <div className="settings-main">
-          <section className="settings-section" data-debug-name="Capture settings">
+          <section className="settings-section" data-debug-name="Page / Settings / Capture settings">
             <header className="settings-section-heading">
-              <h2>Capture</h2>
-              <p>Microphone input and local buffering</p>
+              <h2>{t('Capture')}</h2>
+              <p>{t('Microphone input and local buffering')}</p>
             </header>
             <div className="settings-controls">
               <AudioSettingRow
@@ -179,18 +193,18 @@ export function SettingsPage({
               >
                 <div className="device-picker">
                   <select
-                    aria-label="Microphone input device"
+                    aria-label={t('Microphone input device')}
                     value={settings.microphone}
                     disabled={capturing || preferencesStatus === 'loading' || audioDeviceStatus === 'loading'}
                     onChange={(event) => onSettingsChange({ microphone: event.currentTarget.value })}
                   >
-                    <option value="default">System default microphone</option>
+                    <option value="default">{t('System default microphone')}</option>
                     {!selectedDeviceExists && settings.microphone !== 'default' ? (
-                      <option value={settings.microphone}>Saved device unavailable</option>
+                      <option value={settings.microphone}>{t('Saved device unavailable')}</option>
                     ) : null}
                     {audioDevices.map((device) => (
                       <option value={device.id} key={device.id}>
-                        {device.name}{device.isDefault ? ' · default' : ''}
+                        {device.name}{device.isDefault ? ` · ${t('default')}` : ''}
                       </option>
                     ))}
                   </select>
@@ -200,21 +214,21 @@ export function SettingsPage({
                     disabled={audioDeviceStatus === 'loading'}
                     onClick={() => { void onRefreshAudioDevices().catch(() => undefined) }}
                   >
-                    {audioDeviceStatus === 'loading' ? 'Scanning…' : 'Refresh'}
+                    {t(audioDeviceStatus === 'loading' ? 'Scanning…' : 'Refresh')}
                   </button>
                 </div>
               </AudioSettingRow>
 
               <AudioSettingRow label="Recording mode" detail="Start and stop capture manually from Home.">
                 <strong className="settings-value">
-                  {settings.recordingMode === 'Continuous' ? 'Continuous capture' : 'Push to talk (not active)'}
+                  {t(settings.recordingMode === 'Continuous' ? 'Continuous capture' : 'Push to talk (not active)')}
                 </strong>
               </AudioSettingRow>
             </div>
 
             <header className="settings-section-heading settings-subsection-heading">
-              <h2>Voice activity detection</h2>
-              <p>Silero runs locally on 16 kHz mono frames; audio is not stored.</p>
+              <h2>{t('Voice activity detection')}</h2>
+              <p>{t('Silero runs locally on 16 kHz mono frames; audio is not stored.')}</p>
             </header>
             <div className="settings-controls">
               <AudioSettingRow label="Silero VAD" detail="Detect speech boundaries while capture is running.">
@@ -225,7 +239,7 @@ export function SettingsPage({
                     disabled={capturing || preferencesStatus === 'loading'}
                     onChange={(event) => onSettingsChange({ vadEnabled: event.currentTarget.checked })}
                   />
-                  <span>{settings.vadEnabled ? 'Enabled' : 'Disabled'}</span>
+                  <span>{t(settings.vadEnabled ? 'Enabled' : 'Disabled')}</span>
                 </label>
               </AudioSettingRow>
 
@@ -291,49 +305,49 @@ export function SettingsPage({
             </div>
           </section>
 
-          <section className="settings-section" data-debug-name="Speech and AI settings">
+          <section className="settings-section" data-debug-name="Page / Settings / Speech and AI settings">
             <header className="settings-section-heading">
-              <h2>Speech & AI</h2>
-              <p>Local inference with whisper.cpp</p>
+              <h2>{t('Speech & AI')}</h2>
+              <p>{t('Local inference with whisper.cpp')}</p>
             </header>
             <div className="settings-controls">
               <AudioSettingRow
                 label="ASR provider"
-                detail={asrStatusState === 'loading' ? 'Checking local runtime.' : asrStatus.detail}
+                detail={t(asrStatusState === 'loading' ? 'Checking local runtime.' : asrStatus.detail)}
               >
-                <strong className="settings-value">Whisper.cpp · large-v3 Turbo</strong>
+                <strong className="settings-value">{t('Whisper.cpp · large-v3 Turbo')}</strong>
               </AudioSettingRow>
 
               <AudioSettingRow
                 label="Compute backend"
-                detail={`CUDA build: ${asrCapabilities?.cudaCompiled ? 'available' : 'not compiled'} · NVIDIA driver: ${asrCapabilities?.cudaDriverAvailable ? 'detected' : 'not detected'} · cuBLAS runtime: ${asrCapabilities?.cudaRuntimeAvailable ? 'available' : 'not found'}.`}
+                detail={`${t('CUDA build')}: ${asrCapabilities?.cudaCompiled ? t('available') : t('not compiled')} · ${t('NVIDIA driver')}: ${asrCapabilities?.cudaDriverAvailable ? t('detected') : t('not detected')} · ${t('cuBLAS runtime')}: ${asrCapabilities?.cudaRuntimeAvailable ? t('available') : t('not found')}.`}
               >
                 <select
-                  aria-label="Whisper compute backend"
+                  aria-label={t('Whisper compute backend')}
                   value={settings.asrBackend}
                   disabled={!isDesktopApp || asrBusy || asrStatus.modelLoaded || preferencesStatus === 'loading'}
                   onChange={(event) => onSettingsChange({
                     asrBackend: event.currentTarget.value as AppSettings['asrBackend'],
                   })}
                 >
-                  <option value="auto">Automatic · CUDA with CPU fallback</option>
-                  <option value="cuda">NVIDIA CUDA</option>
-                  <option value="cpu">CPU</option>
+                  <option value="auto">{t('Automatic · CUDA with CPU fallback')}</option>
+                  <option value="cuda">{t('NVIDIA CUDA')}</option>
+                  <option value="cpu">{t('CPU')}</option>
                 </select>
               </AudioSettingRow>
 
               <AudioSettingRow
                 label="Model file"
-                detail={`Stored outside the application bundle · ${modelSize}.`}
+                detail={t('Stored outside the application bundle · {size}.').replace('{size}', modelSizeLabel)}
               >
                 <code className="settings-model-path">
-                  {asrStatus.modelPath || 'Local application data'}
+                  {asrStatus.modelPath || t('Local application data')}
                 </code>
               </AudioSettingRow>
 
               <AudioSettingRow
                 label="Download"
-                detail={asrStatus.detail}
+                detail={t(asrStatus.detail)}
               >
                 <div className="asr-model-actions">
                   <button
@@ -343,17 +357,17 @@ export function SettingsPage({
                     onClick={() => { void onDownloadAsrModel().catch(() => undefined) }}
                   >
                     {asrStatus.state === 'downloading'
-                      ? `Downloading · ${downloadPercent}%`
+                      ? t('Downloading · {percent}%').replace('{percent}', String(downloadPercent))
                       : asrStatus.modelDownloaded
-                        ? 'Model downloaded'
-                        : `Download model · ${modelSize}`}
+                        ? t('Model downloaded')
+                        : t('Download model · {size}').replace('{size}', modelSizeLabel)}
                   </button>
                   {asrStatus.state === 'downloading' ? (
                     <progress
                       className="asr-download-progress"
                       max={asrStatus.totalBytes ?? 100}
                       value={asrStatus.downloadedBytes}
-                      aria-label="Whisper model download progress"
+                      aria-label={t('Whisper model download progress')}
                     />
                   ) : null}
                 </div>
@@ -361,7 +375,7 @@ export function SettingsPage({
 
               <AudioSettingRow
                 label="Model runtime"
-                detail={asrStatus.error ?? asrStatus.detail}
+                detail={t(asrStatus.error ?? asrStatus.detail)}
               >
                 <div className="asr-model-actions">
                   <button
@@ -371,10 +385,10 @@ export function SettingsPage({
                     onClick={() => { void onLoadAsrModel(settings.asrBackend).catch(() => undefined) }}
                   >
                     {asrStatus.state === 'loading' && !asrStatus.modelLoaded
-                      ? 'Loading…'
+                      ? t('Loading…')
                       : asrStatus.modelLoaded
-                        ? `Loaded · ${asrStatus.backend?.toUpperCase() ?? 'READY'}`
-                        : 'Load model'}
+                      ? t('Loaded · {backend}').replace('{backend}', t(asrStatus.backend?.toUpperCase() ?? 'READY'))
+                      : t('Load model')}
                   </button>
                   <button
                     type="button"
@@ -382,7 +396,7 @@ export function SettingsPage({
                     disabled={!isDesktopApp || !asrStatus.modelLoaded || asrBusy}
                     onClick={() => { void onUnloadAsrModel().catch(() => undefined) }}
                   >
-                    Unload
+                    {t('Unload')}
                   </button>
                 </div>
               </AudioSettingRow>
@@ -390,11 +404,32 @@ export function SettingsPage({
           </section>
         </div>
 
-        <section className="settings-section settings-application" data-debug-name="Application settings">
+        <section
+          className="settings-section settings-application"
+          data-debug-name="Page / Settings / Application settings"
+        >
           <header className="settings-section-heading">
-            <h2>Application</h2>
-            <p>Interface and system behavior</p>
+            <h2>{t('Application')}</h2>
+            <p>{t('Interface and system behavior')}</p>
           </header>
+          <div className="settings-controls">
+            <AudioSettingRow
+              label="Interface language"
+              detail="Choose the language used across Murmur. More languages can be added later."
+            >
+              <select
+                aria-label={t('Interface language')}
+                value={settings.interfaceLanguage}
+                disabled={preferencesStatus === 'loading'}
+                onChange={(event) => onSettingsChange({
+                  interfaceLanguage: event.currentTarget.value === 'ru' ? 'ru' : 'en',
+                })}
+              >
+                <option value="en">{t('English')}</option>
+                <option value="ru">{t('Русский')}</option>
+              </select>
+            </AudioSettingRow>
+          </div>
           <dl className="settings-list">
             <SettingRow label="Interface" value="Dark" detail="The dark interface is the only supported theme." />
             <SettingRow label="Performance mode" value="Default" detail="Performance profiles are not implemented." />
@@ -406,13 +441,13 @@ export function SettingsPage({
             />
             <SettingRow
               label="Global shortcut"
-              value={statusDetail(runtimeStatus?.globalShortcut, runtimeStatusState, 'Desktop app required')}
+              value={statusDetail(runtimeStatus?.globalShortcut, runtimeStatusState, 'Desktop app required', t)}
               tone={capabilityTone(runtimeStatus?.globalShortcut, runtimeStatusState)}
             />
           </dl>
           <header className="settings-section-heading settings-subsection-heading">
-            <h2>Running build</h2>
-            <p>Identity reported by the executable currently open.</p>
+            <h2>{t('Running build')}</h2>
+            <p>{t('Identity reported by the executable currently open.')}</p>
           </header>
           <dl className="settings-list">
             <SettingRow
@@ -426,8 +461,10 @@ export function SettingsPage({
               value={buildInfo?.buildId ?? (buildInfoStatus === 'loading' ? 'Reading…' : 'Unavailable')}
               detail={buildInfo
                 ? `${buildInfo.profile} · ${buildInfo.builtAtUnixSeconds
-                  ? new Date(buildInfo.builtAtUnixSeconds * 1000).toLocaleString()
-                  : 'Build time unavailable'}`
+                  ? new Date(buildInfo.builtAtUnixSeconds * 1000).toLocaleString(
+                    settings.interfaceLanguage === 'ru' ? 'ru-RU' : 'en-US',
+                  )
+                  : t('Build time unavailable')}`
                 : buildInfoError ?? 'Git commit and working-tree state embedded at build time.'}
               tone={loadTone(buildInfoStatus)}
             />

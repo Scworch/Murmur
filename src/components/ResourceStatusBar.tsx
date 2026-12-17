@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { Copy, Crosshair, X } from 'lucide-react'
 import type { ElementInspection } from '../hooks/useElementPicker'
 import type { ProcessResourceMetrics, ResourceMetrics } from '../types'
+import { useInterfaceLanguage, useTranslate } from '../i18n'
 
 interface ElementPickerControls {
   active: boolean
@@ -16,40 +17,89 @@ function megabytes(bytes: number | null): string {
   return `${(bytes / (1024 * 1024)).toFixed(0)} MB`
 }
 
-function processUsage(process: ProcessResourceMetrics): string {
-  return [
-    `CPU ${process.cpuPercent.toFixed(1)}%`,
-    `GPU ${process.gpuPercent === null ? '—' : `${process.gpuPercent.toFixed(1)}%`}`,
-    `RAM ${megabytes(process.ramBytes)}`,
-    `VRAM ${megabytes(process.gpuMemoryBytes)}`,
-  ].join(' · ')
+function processCountLabel(count: number, language: 'en' | 'ru'): string {
+  if (language === 'en') return `${count} ${count === 1 ? 'process' : 'processes'}`
+  const lastTwo = count % 100
+  const last = count % 10
+  const noun = lastTwo >= 11 && lastTwo <= 14
+    ? 'процессов'
+    : last === 1
+      ? 'процесс'
+      : last >= 2 && last <= 4
+        ? 'процесса'
+        : 'процессов'
+  return `${count} ${noun}`
+}
+
+function percentageTone(value: number | null): 'muted' | 'low' | 'medium' | 'high' | 'critical' {
+  if (value === null || Number(value.toFixed(1)) === 0) return 'muted'
+  if (value < 20) return 'low'
+  if (value < 50) return 'medium'
+  if (value < 75) return 'high'
+  return 'critical'
+}
+
+function ProcessPercentage({ label, value }: { label: string; value: number | null }) {
+  return (
+    <span className="resource-process-usage-item">
+      {label}
+      <strong data-tone={percentageTone(value)}>
+        {value === null ? '—' : `${value.toFixed(1)}%`}
+      </strong>
+    </span>
+  )
+}
+
+function processUsage(process: ProcessResourceMetrics) {
+  return (
+    <span className="resource-process-usage">
+      <ProcessPercentage label="CPU" value={process.cpuPercent} />
+      <ProcessPercentage label="GPU" value={process.gpuPercent} />
+      <span className="resource-process-usage-item">RAM <strong>{megabytes(process.ramBytes)}</strong></span>
+      <span className="resource-process-usage-item">VRAM <strong>{megabytes(process.gpuMemoryBytes)}</strong></span>
+    </span>
+  )
 }
 
 function ProcessResourcePopover({ metrics }: { metrics: ResourceMetrics | null }) {
+  const t = useTranslate()
+  const language = useInterfaceLanguage()
   const processes = metrics?.processes
     .slice()
     .sort((left, right) => right.cpuPercent - left.cpuPercent || right.ramBytes - left.ramBytes) ?? []
 
   return (
-    <div className="resource-status-popover" id="resource-process-details" role="tooltip">
+    <div
+      className="resource-status-popover"
+      id="resource-process-details"
+      role="tooltip"
+      data-debug-name="Status bar / Process resource details"
+    >
       <header>
-        <strong>Process usage</strong>
-        <span>{metrics ? `${metrics.processCount} processes` : 'Waiting for metrics'}</span>
+        <strong>{t('Process usage')}</strong>
+        <span>{metrics ? processCountLabel(metrics.processCount, language) : t('Waiting for metrics')}</span>
       </header>
       {processes.length > 0 ? (
         <ul>
           {processes.map((process) => (
-            <li key={process.pid}>
+            <li
+              key={process.pid}
+              data-debug-name={`Status bar / Process / ${process.name} / PID ${process.pid}`}
+            >
               <span className="resource-process-name" title={process.name}>
                 {process.name}
-                <small>PID {process.pid}</small>
+                <small>
+                  {process.processType ? t(process.processType) : t('Main process')}
+                  {' · PID '}{process.pid}
+                  {process.parentPid !== null ? ` · ${t('Parent PID')} ${process.parentPid}` : ` · ${t('No parent process')}`}
+                </small>
               </span>
-              <span className="resource-process-usage">{processUsage(process)}</span>
+              {processUsage(process)}
             </li>
           ))}
         </ul>
       ) : (
-        <p>{metrics ? 'No process details are available.' : 'Process details are unavailable.'}</p>
+        <p>{metrics ? t('No process details are available.') : t('Process details are unavailable.')}</p>
       )}
     </div>
   )
@@ -57,52 +107,71 @@ function ProcessResourcePopover({ metrics }: { metrics: ResourceMetrics | null }
 
 function ElementPickerPanel({ picker }: { picker: ElementPickerControls }) {
   const [copyMessage, setCopyMessage] = useState('')
+  const t = useTranslate()
 
   const copySelector = async () => {
     if (!picker.selected) return
     try {
       await navigator.clipboard.writeText(picker.selected.selector)
-      setCopyMessage('Selector copied')
+      setCopyMessage(t('Selector copied'))
     } catch (reason: unknown) {
       setCopyMessage(reason instanceof Error
-        ? `Copy failed: ${reason.message}`
-        : 'Copy failed: clipboard access is unavailable.')
+        ? t('Copy failed: {reason}').replace('{reason}', reason.message)
+        : t('Copy failed: clipboard access is unavailable.'))
     }
   }
 
   return (
-    <div className="element-picker-controls" data-picker-control>
+    <div
+      className="element-picker-controls"
+      data-picker-control
+      data-debug-name="Status bar / Element inspector controls"
+    >
       {picker.active && picker.hovered ? (
-        <span className="element-picker-current" aria-live="polite">
+        <span className="element-picker-current" aria-live="polite" title={picker.hovered.label}>
           {picker.hovered.label}
         </span>
       ) : null}
       <button
         type="button"
         className={`element-picker-toggle${picker.active ? ' is-active' : ''}`}
-        aria-label={picker.active ? 'Stop inspecting interface elements' : 'Inspect interface elements'}
+        aria-label={t(picker.active ? 'Stop inspecting interface elements' : 'Inspect interface elements')}
         aria-pressed={picker.active}
-        title={picker.active ? 'Click an element to inspect · Esc to cancel' : 'Inspect interface elements'}
+        title={t(picker.active ? 'Click an element to inspect · Esc to cancel' : 'Inspect interface elements')}
+        data-debug-name="Status bar / Element inspector toggle"
         onClick={picker.toggle}
       >
         <Crosshair size={15} strokeWidth={1.8} aria-hidden="true" />
       </button>
       {picker.selected ? (
-        <section className="element-picker-card" aria-label="Inspected interface element">
+        <section
+          className="element-picker-card"
+          aria-label={t('Inspected interface element')}
+          data-debug-name="Status bar / Element inspector result"
+        >
           <header>
             <div>
               <strong>{picker.selected.label}</strong>
-              <span>{picker.selected.page} · &lt;{picker.selected.tagName}&gt;{picker.selected.role ? ` · role=${picker.selected.role}` : ''}</span>
+              <span>{t(picker.selected.page)} · &lt;{picker.selected.tagName}&gt;{picker.selected.role ? ` · role=${picker.selected.role}` : ''}</span>
             </div>
-            <button type="button" aria-label="Close element details" onClick={picker.clear}>
+            <button
+              type="button"
+              aria-label={t('Close element details')}
+              data-debug-name="Status bar / Element inspector / Close details"
+              onClick={picker.clear}
+            >
               <X size={14} aria-hidden="true" />
             </button>
           </header>
           <code>{picker.selected.selector}</code>
           <div className="element-picker-card-actions">
-            <button type="button" onClick={() => { void copySelector() }}>
+            <button
+              type="button"
+              data-debug-name="Status bar / Element inspector / Copy selector"
+              onClick={() => { void copySelector() }}
+            >
               <Copy size={13} aria-hidden="true" />
-              <span>Copy selector</span>
+              <span>{t('Copy selector')}</span>
             </button>
             <span aria-live="polite">{copyMessage}</span>
           </div>
@@ -121,6 +190,8 @@ export function ResourceStatusBar({
   isDesktopApp: boolean
   elementPicker: ElementPickerControls
 }) {
+  const t = useTranslate()
+  const language = useInterfaceLanguage()
   const unavailable = !isDesktopApp || metrics === null
   const gpuUsage = unavailable
     ? '—'
@@ -129,9 +200,10 @@ export function ResourceStatusBar({
   return (
     <footer
       className="resource-status-bar"
-      aria-label="Application resource usage"
+      aria-label={t('Application resource usage')}
+      data-debug-name="Layout / Status bar / Resource metrics"
     >
-      <span className="resource-status-title">RESOURCES</span>
+      <span className="resource-status-title">{t('RESOURCES')}</span>
       <span className="resource-status-value">
         <strong>CPU</strong>
         <span>{unavailable ? '—' : `${metrics.cpuPercent.toFixed(1)}%`}</span>
@@ -148,14 +220,15 @@ export function ResourceStatusBar({
         className="resource-status-process-group"
         tabIndex={0}
         role="group"
-        aria-label="Process resource details"
+        aria-label={t('Process resource details')}
         aria-describedby="resource-process-details"
+        data-debug-name="Status bar / Process usage summary"
       >
         <span
           className="resource-status-processes"
           data-count={unavailable ? '—' : metrics.processCount}
         >
-          {unavailable ? 'Waiting for process metrics' : `${metrics.processCount} processes`}
+          {unavailable ? t('Waiting for process metrics') : processCountLabel(metrics.processCount, language)}
         </span>
         <ProcessResourcePopover metrics={unavailable ? null : metrics} />
       </div>
