@@ -14,6 +14,7 @@
 - Runs in a separate local Python worker; it is not started until requested.
 - Uses the official `qwen-asr==0.0.6` package and Python 3.12. If no valid developer override or app-local interpreter exists, Murmur downloads and verifies an app-local standalone Python archive, then creates a virtual environment.
 - The standalone runtime archive download permits up to ten minutes without receiving a body chunk, so slow or temporarily stalled connections do not fail at the previous 30-second limit.
+- Runtime setup and model download publish the active phase and elapsed install time in the ASR status; the model is marked unavailable only after an operation actually fails.
 - Installs PyTorch from the CPU wheel index or CUDA 12.8 wheel index according to detected driver availability. A failed CUDA installation or load may fall back to CPU.
 - Downloads `Qwen/Qwen3-ASR-1.7B` at revision `7278e1e70fe206f11671096ffdd38061171dd6e5`.
 - Model weights are about 4,698,521,512 bytes. Both safetensors shards are checked against pinned SHA-256 digests after download.

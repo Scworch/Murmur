@@ -993,15 +993,24 @@ fn run_worker(
                         model_file_has_expected_size(&model_path),
                         MODEL_SIZE_BYTES,
                     ),
-                    AsrProviderKind::Qwen3 => (
-                        Box::new(QwenProvider::new(
-                            qwen_runtime_path.clone(),
-                            Arc::clone(&shutdown),
-                        )) as Box<dyn AsrProvider>,
-                        qwen_model_path.clone(),
-                        qwen_model_is_downloaded(&qwen_model_path),
-                        QWEN_MODEL_SIZE_BYTES,
-                    ),
+                    AsrProviderKind::Qwen3 => {
+                        let mut qwen_provider =
+                            QwenProvider::new(qwen_runtime_path.clone(), Arc::clone(&shutdown));
+                        let progress_status = Arc::clone(&status);
+                        let progress_app = app.clone();
+                        qwen_provider.set_progress_callback(Arc::new(move |detail| {
+                            update_status(&progress_status, &progress_app, |current| {
+                                current.detail = detail;
+                                current.error = None;
+                            });
+                        }));
+                        (
+                            Box::new(qwen_provider) as Box<dyn AsrProvider>,
+                            qwen_model_path.clone(),
+                            qwen_model_is_downloaded(&qwen_model_path),
+                            QWEN_MODEL_SIZE_BYTES,
+                        )
+                    }
                 };
                 provider = next_provider;
                 active_model_path = next_model_path;

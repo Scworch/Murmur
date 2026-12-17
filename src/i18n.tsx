@@ -277,6 +277,17 @@ const russianMessages: Record<string, string> = {
     'Подготовка локальной среды Qwen и загрузка Qwen3-ASR.',
   'Qwen checks CUDA availability when its local Python runtime is prepared.':
     'Доступность CUDA для Qwen проверяется при настройке локальной среды Python.',
+  'Preparing the local Qwen Python runtime.': 'Подготовка локальной среды Python для Qwen.',
+  'Downloading the managed Python 3.12 runtime.': 'Загрузка встроенной среды Python 3.12.',
+  'Creating the isolated Qwen Python environment.': 'Создание изолированной среды Python для Qwen.',
+  'Checking installed Qwen runtime packages.': 'Проверка пакетов среды Qwen.',
+  'Installing Qwen ASR Python packages.': 'Установка пакетов Python для Qwen ASR.',
+  'Installing the CUDA-enabled PyTorch runtime.': 'Установка PyTorch с поддержкой CUDA.',
+  'Installing the CPU PyTorch runtime.': 'Установка PyTorch для ЦП.',
+  'CUDA PyTorch installation failed; installing CPU PyTorch.':
+    'Не удалось установить PyTorch для CUDA; устанавливается версия для ЦП.',
+  'Connecting to Hugging Face and downloading Qwen3-ASR weights.':
+    'Подключение к Hugging Face и загрузка весов Qwen3-ASR.',
   'Qwen3-ASR model downloaded; load it to enable transcription.':
     'Модель Qwen3-ASR скачана; загрузите её, чтобы включить распознавание.',
   'Qwen3-ASR-1.7B is not downloaded.': 'Модель Qwen3-ASR-1.7B не скачана.',
@@ -744,5 +755,36 @@ export function useTranslate(): (message: string) => string {
 }
 
 export function translateMessage(language: InterfaceLanguage, message: string): string {
-  return language === 'ru' ? russianMessages[message] ?? message : message
+  if (language !== 'ru') return message
+  const directTranslation = russianMessages[message]
+  if (directTranslation) return directTranslation
+
+  const elapsedInstall = message.match(
+    /^Installing (Qwen ASR Python packages|PyTorch|CPU PyTorch); elapsed (.+)\.$/,
+  )
+  if (elapsedInstall) {
+    const installation = {
+      'Qwen ASR Python packages': 'пакетов Python для Qwen ASR',
+      PyTorch: 'PyTorch',
+      'CPU PyTorch': 'PyTorch для ЦП',
+    }[elapsedInstall[1]]
+    return `Установка ${installation}; прошло ${elapsedInstall[2]}.`
+  }
+
+  const pythonDownload = message.match(
+    /^Downloading Python runtime: ([\d.]+) of ([\d.]+) MiB\.$/,
+  )
+  if (pythonDownload) {
+    return `Загрузка Python: ${pythonDownload[1]} из ${pythonDownload[2]} МиБ.`
+  }
+  const pythonReceived = message.match(/^Downloading Python runtime: ([\d.]+) MiB received\.$/)
+  if (pythonReceived) return `Загружено Python: ${pythonReceived[1]} МиБ.`
+
+  const qwenDownload = message.match(
+    /^Downloading Qwen3-ASR model: ([\d.]+) of ([\d.]+) GiB\.$/,
+  )
+  if (qwenDownload) {
+    return `Загрузка Qwen3-ASR: ${qwenDownload[1]} из ${qwenDownload[2]} ГиБ.`
+  }
+  return message
 }

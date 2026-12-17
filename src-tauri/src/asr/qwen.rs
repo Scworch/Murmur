@@ -37,9 +37,12 @@ const QWEN_PACKAGE: &str = "qwen-asr==0.0.6";
 const CUDA_TORCH_INDEX: &str = "https://download.pytorch.org/whl/cu128";
 const CPU_TORCH_INDEX: &str = "https://download.pytorch.org/whl/cpu";
 
+type QwenProgressCallback = Arc<dyn Fn(String) + Send + Sync>;
+
 pub struct QwenProvider {
     runtime_directory: PathBuf,
     shutdown_requested: Arc<AtomicBool>,
+    progress_callback: Option<QwenProgressCallback>,
     worker: Option<QwenWorker>,
     backend: Option<AsrBackend>,
     detail: String,
@@ -50,9 +53,20 @@ impl QwenProvider {
         Self {
             runtime_directory,
             shutdown_requested,
+            progress_callback: None,
             worker: None,
             backend: None,
             detail: "Qwen3-ASR runtime is not installed.".to_string(),
+        }
+    }
+
+    pub(super) fn set_progress_callback(&mut self, callback: QwenProgressCallback) {
+        self.progress_callback = Some(callback);
+    }
+
+    fn report_progress(&self, detail: impl Into<String>) {
+        if let Some(callback) = &self.progress_callback {
+            callback(detail.into());
         }
     }
 
@@ -106,12 +120,16 @@ impl QwenProvider {
     }
 
     fn prepare_runtime(&mut self) -> Result<(), String> {
+        self.report_progress("Preparing the local Qwen Python runtime.");
         fs::create_dir_all(&self.runtime_directory)
             .map_err(|error| format!("Could not create the Qwen runtime directory: {error}"))?;
 
         let python = self.python_path();
         if !python.is_file() {
-            let source_python = find_python_interpreter(&self.runtime_directory)?;
+            self.report_progress("Downloading the managed Python 3.12 runtime.");
+            let source_python =
+                find_python_interpreter(&self.runtime_directory, self.progress_callback.as_ref())?;
+            self.report_progress("Creating the isolated Qwen Python environment.");
             let mut command = Command::new(&source_python);
             command
                 .args(["-m", "venv"])
@@ -121,6 +139,7 @@ impl QwenProvider {
         }
 
         let mut check_command = Command::new(&python);
+        self.report_progress("Checking installed Qwen runtime packages.");
         check_command.args([
                 "-c",
                 "import importlib.util; print(int(importlib.util.find_spec('qwen_asr') is not None and importlib.util.find_spec('torch') is not None))",
@@ -132,12 +151,23 @@ impl QwenProvider {
 
         self.detail =
             "Installing the local Qwen Python runtime; this may take several minutes.".to_string();
+        self.report_progress("Installing Qwen ASR Python packages.");
         log::info!(
             "Installing the official qwen-asr runtime into the managed virtual environment."
         );
         let mut package_command = Command::new(&python);
         package_command.args(["-m", "pip", "install", QWEN_PACKAGE]);
-        let package_output = run_process(&mut package_command, &self.shutdown_requested)?;
+        let progress_callback = self.progress_callback.clone();
+        let package_output =
+            run_process_with_progress(&mut package_command, &self.shutdown_requested, |elapsed| {
+                emit_progress(
+                    progress_callback.as_ref(),
+                    format!(
+                        "Installing Qwen ASR Python packages; elapsed {}.",
+                        format_elapsed(elapsed)
+                    ),
+                );
+            })?;
         ensure_command_success(package_output, "install qwen-asr")?;
 
         let torch_index = if cuda_driver_available() {
@@ -145,14 +175,27 @@ impl QwenProvider {
         } else {
             CPU_TORCH_INDEX
         };
+        self.report_progress(if torch_index == CUDA_TORCH_INDEX {
+            "Installing the CUDA-enabled PyTorch runtime."
+        } else {
+            "Installing the CPU PyTorch runtime."
+        });
         let mut torch_command = Command::new(&python);
         torch_command.args(["-m", "pip", "install", "torch", "--index-url", torch_index]);
-        let torch_output = run_process(&mut torch_command, &self.shutdown_requested)?;
+        let progress_callback = self.progress_callback.clone();
+        let torch_output =
+            run_process_with_progress(&mut torch_command, &self.shutdown_requested, |elapsed| {
+                emit_progress(
+                    progress_callback.as_ref(),
+                    format!("Installing PyTorch; elapsed {}.", format_elapsed(elapsed)),
+                );
+            })?;
         if !torch_output.status.success() && torch_index == CUDA_TORCH_INDEX {
             log::warn!(
                 "CUDA PyTorch installation failed; trying the supported CPU runtime. {}",
                 command_error(&torch_output)
             );
+            self.report_progress("CUDA PyTorch installation failed; installing CPU PyTorch.");
             let mut cpu_command = Command::new(&python);
             cpu_command.args([
                 "-m",
@@ -162,7 +205,17 @@ impl QwenProvider {
                 "--index-url",
                 CPU_TORCH_INDEX,
             ]);
-            let cpu_output = run_process(&mut cpu_command, &self.shutdown_requested)?;
+            let progress_callback = self.progress_callback.clone();
+            let cpu_output =
+                run_process_with_progress(&mut cpu_command, &self.shutdown_requested, |elapsed| {
+                    emit_progress(
+                        progress_callback.as_ref(),
+                        format!(
+                            "Installing CPU PyTorch; elapsed {}.",
+                            format_elapsed(elapsed)
+                        ),
+                    );
+                })?;
             ensure_command_success(cpu_output, "install the CPU PyTorch runtime")?;
         } else {
             ensure_command_success(torch_output, "install the PyTorch runtime")?;
@@ -185,6 +238,7 @@ impl AsrProvider for QwenProvider {
 
     fn download_model(&mut self, model_path: &Path) -> Result<(), String> {
         self.detail = "Preparing the local Qwen runtime and downloading the model.".to_string();
+        self.report_progress("Connecting to Hugging Face and downloading Qwen3-ASR weights.");
         let request = json!({
             "command": "download_model",
             "repo_id": MODEL_REPO,
@@ -521,7 +575,10 @@ impl Drop for QwenWorker {
     }
 }
 
-fn find_python_interpreter(runtime_directory: &Path) -> Result<PathBuf, String> {
+fn find_python_interpreter(
+    runtime_directory: &Path,
+    progress_callback: Option<&QwenProgressCallback>,
+) -> Result<PathBuf, String> {
     if let Some(path) = env::var_os("MURMUR_QWEN_PYTHON") {
         let path = PathBuf::from(path);
         if verify_python(&path) {
@@ -537,7 +594,7 @@ fn find_python_interpreter(runtime_directory: &Path) -> Result<PathBuf, String> 
     if verify_python(&managed_python) {
         return Ok(managed_python);
     }
-    install_managed_python(runtime_directory)?;
+    install_managed_python(runtime_directory, progress_callback)?;
     if verify_python(&managed_python) {
         return Ok(managed_python);
     }
@@ -548,7 +605,10 @@ fn managed_python_path(runtime_directory: &Path) -> PathBuf {
     runtime_directory.join("python").join("python.exe")
 }
 
-fn install_managed_python(runtime_directory: &Path) -> Result<(), String> {
+fn install_managed_python(
+    runtime_directory: &Path,
+    progress_callback: Option<&QwenProgressCallback>,
+) -> Result<(), String> {
     fs::create_dir_all(runtime_directory)
         .map_err(|error| format!("Could not create the Qwen runtime directory: {error}"))?;
     let staging_directory = runtime_directory.join(format!(
@@ -564,7 +624,20 @@ fn install_managed_python(runtime_directory: &Path) -> Result<(), String> {
     let archive_path = staging_directory.join("python-runtime.tar.gz.download");
 
     let install_result = (|| {
-        download_python_runtime(&archive_path)?;
+        download_python_runtime(&archive_path, |received, total| {
+            let detail = match total {
+                Some(total) if total > 0 => format!(
+                    "Downloading Python runtime: {:.1} of {:.1} MiB.",
+                    received as f64 / 1_048_576.0,
+                    total as f64 / 1_048_576.0
+                ),
+                _ => format!(
+                    "Downloading Python runtime: {:.1} MiB received.",
+                    received as f64 / 1_048_576.0
+                ),
+            };
+            emit_progress(progress_callback, detail);
+        })?;
         let archive = fs::File::open(&archive_path).map_err(|error| {
             format!("Could not open the managed Python runtime archive: {error}")
         })?;
@@ -608,7 +681,10 @@ fn install_managed_python(runtime_directory: &Path) -> Result<(), String> {
     install_result
 }
 
-fn download_python_runtime(destination: &Path) -> Result<(), String> {
+fn download_python_runtime(
+    destination: &Path,
+    mut on_progress: impl FnMut(u64, Option<u64>),
+) -> Result<(), String> {
     let tls_config = ureq::tls::TlsConfig::builder()
         .unversioned_rustls_crypto_provider(Arc::new(rustls::crypto::ring::default_provider()))
         .build();
@@ -623,11 +699,18 @@ fn download_python_runtime(destination: &Path) -> Result<(), String> {
         .get(PYTHON_INSTALL_ARCHIVE_URL)
         .call()
         .map_err(|error| format!("Could not download the managed Python runtime: {error}"))?;
+    let total_bytes = response
+        .headers()
+        .get("content-length")
+        .and_then(|value| value.to_str().ok())
+        .and_then(|value| value.parse::<u64>().ok());
     let mut reader = response.into_body().into_reader();
     let mut file = fs::File::create(destination)
         .map_err(|error| format!("Could not create the Python runtime archive: {error}"))?;
     let mut hasher = Sha256::new();
     let mut buffer = vec![0_u8; 1024 * 1024];
+    let mut received = 0_u64;
+    let mut last_update = std::time::Instant::now();
     loop {
         let count = reader
             .read(&mut buffer)
@@ -638,7 +721,13 @@ fn download_python_runtime(destination: &Path) -> Result<(), String> {
         file.write_all(&buffer[..count])
             .map_err(|error| format!("Could not save the Python runtime archive: {error}"))?;
         hasher.update(&buffer[..count]);
+        received = received.saturating_add(count as u64);
+        if last_update.elapsed() >= Duration::from_secs(2) {
+            on_progress(received, total_bytes);
+            last_update = std::time::Instant::now();
+        }
     }
+    on_progress(received, total_bytes);
     file.sync_all()
         .map_err(|error| format!("Could not flush the Python runtime archive: {error}"))?;
     let actual_hash = format!("{:x}", hasher.finalize());
@@ -672,6 +761,14 @@ fn ensure_command_success(output: std::process::Output, action: &str) -> Result<
 }
 
 fn run_process(command: &mut Command, shutdown: &AtomicBool) -> Result<Output, String> {
+    run_process_with_progress(command, shutdown, |_| {})
+}
+
+fn run_process_with_progress(
+    command: &mut Command,
+    shutdown: &AtomicBool,
+    mut on_progress: impl FnMut(Duration),
+) -> Result<Output, String> {
     if shutdown.load(Ordering::Acquire) {
         return Err("Qwen runtime setup was canceled during application shutdown.".to_string());
     }
@@ -703,11 +800,17 @@ fn run_process(command: &mut Command, shutdown: &AtomicBool) -> Result<Output, S
         (bytes, result)
     });
 
+    let started_at = std::time::Instant::now();
+    let mut last_progress = started_at;
     let status = loop {
         if shutdown.load(Ordering::Acquire) {
             let _ = child.kill();
             let _ = child.wait();
             return Err("Qwen runtime setup was canceled during application shutdown.".to_string());
+        }
+        if last_progress.elapsed() >= Duration::from_secs(5) {
+            on_progress(started_at.elapsed());
+            last_progress = std::time::Instant::now();
         }
         match child.try_wait() {
             Ok(Some(status)) => break status,
@@ -732,6 +835,23 @@ fn run_process(command: &mut Command, shutdown: &AtomicBool) -> Result<Output, S
         stdout,
         stderr,
     })
+}
+
+fn emit_progress(progress_callback: Option<&QwenProgressCallback>, detail: String) {
+    if let Some(callback) = progress_callback {
+        callback(detail);
+    } else {
+        log::info!("{detail}");
+    }
+}
+
+fn format_elapsed(elapsed: Duration) -> String {
+    let seconds = elapsed.as_secs();
+    if seconds >= 60 {
+        format!("{}m {}s", seconds / 60, seconds % 60)
+    } else {
+        format!("{seconds}s")
+    }
 }
 
 fn command_error(output: &std::process::Output) -> String {

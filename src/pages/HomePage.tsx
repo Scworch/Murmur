@@ -173,7 +173,9 @@ export function HomePage({
       : asrStatus.modelLoaded
         ? 'ready'
         : 'warning'
-  const asrModelLabel = asrStatus.state === 'downloading'
+  const asrModelLabel = asrStatus.state === 'error'
+    ? 'Status unavailable'
+    : asrStatus.state === 'downloading'
     ? 'Downloading…'
     : asrStatus.state === 'loading'
       ? 'Loading…'

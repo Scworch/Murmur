@@ -216,6 +216,11 @@ export function SettingsPage({
   const freeStorageLabel = asrStorageStatus
     ? `${(asrStorageStatus.freeBytes / 1_073_741_824).toFixed(1)} GiB`
     : t('Checking…')
+  const modelInstallLabel = asrStatus.state === 'downloading'
+    ? 'Downloading…'
+    : asrStatus.state === 'error'
+      ? 'Unavailable'
+      : asrStatus.modelDownloaded ? 'Installed' : 'Not installed'
 
   const chooseModelStorage = () => runModelManagementAction(async () => {
     const directory = await chooseAsrModelDirectory()
@@ -488,8 +493,8 @@ export function SettingsPage({
                 detail={t(asrStatus.detail)}
               >
                 <div className="asr-model-actions">
-                  <span className={`model-install-state${asrStatus.modelDownloaded ? ' is-installed' : ''}`}>
-                    {t(asrStatus.modelDownloaded ? 'Installed' : 'Not installed')}
+                  <span className={`model-install-state${asrStatus.modelDownloaded ? ' is-installed' : asrStatus.state === 'downloading' ? ' is-downloading' : asrStatus.state === 'error' ? ' is-error' : ''}`}>
+                    {t(modelInstallLabel)}
                   </span>
                   <button
                     type="button"

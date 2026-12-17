@@ -2260,6 +2260,16 @@
   color: var(--accent);
 }
 
+.model-install-state.is-downloading {
+  border-color: var(--warning);
+  color: var(--warning);
+}
+
+.model-install-state.is-error {
+  border-color: var(--danger);
+  color: var(--danger);
+}
+
 .llm-catalog-card {
   min-width: 0;
   padding: 12px;
