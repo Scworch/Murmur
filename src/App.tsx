@@ -7,8 +7,13 @@ import { SessionsPage } from './pages/SessionsPage'
 import { SettingsPage } from './pages/SettingsPage'
 import { ResourceStatusBar } from './components/ResourceStatusBar'
 import { InterfaceLanguageProvider } from './components/InterfaceLanguageProvider'
-import { initializeDatabase } from './database/client'
+import {
+  createRecordingSession,
+  finishRecordingSession,
+  initializeDatabase,
+} from './database/client'
 import { getBuildInfo, getRuntimeStatus } from './commands/runtime'
+import { configureRecordingHotkey } from './commands/audio'
 import { DEFAULT_SETTINGS, settingsStore } from './configuration/settings'
 import { useAudioEngine } from './hooks/useAudioEngine'
 import { useAsr } from './hooks/useAsr'
@@ -32,8 +37,10 @@ function App() {
   const [buildInfoStatus, setBuildInfoStatus] = useState<LoadStatus>(isDesktopApp ? 'loading' : 'unavailable')
   const [buildInfo, setBuildInfo] = useState<BuildInfo | null>(null)
   const [buildInfoError, setBuildInfoError] = useState<string | null>(null)
+  const [activeSessionId, setActiveSessionId] = useState<number | null>(null)
+  const recordingStartedAt = useRef<number | null>(null)
   const audio = useAudioEngine(isDesktopApp, appSettings)
-  const asr = useAsr(isDesktopApp)
+  const asr = useAsr(isDesktopApp, activeSessionId)
   const resourceMetrics = useResourceMetrics(isDesktopApp)
   const elementPicker = useElementPicker(page, appSettings.interfaceLanguage)
   const selectAsrProvider = asr.selectProvider
@@ -78,6 +85,10 @@ function App() {
           interfaceLanguage: mergedSettings.interfaceLanguage === 'ru' ? 'ru' : 'en',
           microphone: mergedSettings.microphone || 'default',
           asrProvider: mergedSettings.asrProvider === 'qwen3' ? 'qwen3' : 'whisper',
+          recordingMode: mergedSettings.recordingMode === 'Push to talk'
+            ? 'Push to talk'
+            : 'Always Listening',
+          pushToTalkToggle: mergedSettings.pushToTalkToggle === true,
           asrBackend: ['auto', 'cuda', 'cpu'].includes(mergedSettings.asrBackend)
             ? mergedSettings.asrBackend
             : DEFAULT_SETTINGS.asrBackend,
@@ -136,6 +147,37 @@ function App() {
     return () => window.clearTimeout(timer)
   }, [appSettings, isDesktopApp, settingsLoaded])
 
+  useEffect(() => {
+    if (!isDesktopApp || !settingsLoaded) return
+    void configureRecordingHotkey(appSettings).catch(() => undefined)
+  }, [appSettings, isDesktopApp, settingsLoaded])
+
+  const startRecording = useCallback(async () => {
+    if (activeSessionId !== null) return
+    const title = `Recording ${new Date().toLocaleString(appSettings.interfaceLanguage === 'ru' ? 'ru-RU' : 'en-US')}`
+    const sessionId = await createRecordingSession(
+      title,
+      appSettings.recordingMode,
+      appSettings.asrProvider,
+      appSettings.asrBackend,
+    )
+    setActiveSessionId(sessionId)
+    recordingStartedAt.current = Date.now()
+    await audio.start()
+  }, [activeSessionId, appSettings, audio])
+
+  const stopRecording = useCallback(async () => {
+    await audio.stop()
+    if (activeSessionId !== null) {
+      const durationSeconds = recordingStartedAt.current
+        ? Math.max(1, Math.round((Date.now() - recordingStartedAt.current) / 1000))
+        : 0
+      await finishRecordingSession(activeSessionId, durationSeconds)
+      setActiveSessionId(null)
+      recordingStartedAt.current = null
+    }
+  }, [activeSessionId, audio])
+
   return (
     <InterfaceLanguageProvider language={appSettings.interfaceLanguage}>
       <main
@@ -182,8 +224,16 @@ function App() {
                 audioError={audio.error}
                 audioDeviceStatus={audio.deviceStatus}
                 audioDevices={audio.devices}
-                onStartCapture={audio.start}
-                onStopCapture={audio.stop}
+                recordingMode={appSettings.recordingMode}
+                asrProvider={appSettings.asrProvider}
+                onRecordingModeChange={(recordingMode) => updateSettings({ recordingMode })}
+                onAsrProviderChange={(provider) => {
+                  void asr.selectProvider(provider)
+                    .then(() => updateSettings({ asrProvider: provider }))
+                    .catch(() => undefined)
+                }}
+                onStartCapture={startRecording}
+                onStopCapture={stopRecording}
               />
             ) : null}
             {page === 'sessions' ? <SessionsPage /> : null}

@@ -6,6 +6,8 @@ import type {
   AudioMeter,
   AudioSegment,
   AudioStatus,
+  AppSettings,
+  AsrProviderKind,
   AsrStatus,
   CapabilityStatus,
   LoadStatus,
@@ -32,6 +34,10 @@ interface HomePageProps {
   audioDevices: AudioDevice[]
   onStartCapture: () => Promise<void>
   onStopCapture: () => Promise<void>
+  recordingMode: AppSettings['recordingMode']
+  asrProvider: AsrProviderKind
+  onRecordingModeChange: (mode: AppSettings['recordingMode']) => void
+  onAsrProviderChange: (provider: AsrProviderKind) => void
 }
 
 function capabilityDetail(
@@ -126,6 +132,10 @@ export function HomePage({
   audioDevices,
   onStartCapture,
   onStopCapture,
+  recordingMode,
+  asrProvider,
+  onRecordingModeChange,
+  onAsrProviderChange,
 }: HomePageProps) {
   const t = useTranslate()
   const language = useInterfaceLanguage()
@@ -313,6 +323,34 @@ export function HomePage({
               <Icon name={capturing ? 'stop' : 'record'} size={18} />
               <span>{t(capturing ? 'Stop capture' : 'Start capture')}</span>
             </button>
+            <div className="record-options">
+              <label>
+                <span>{t('Mode')}</span>
+                <select
+                  value={recordingMode}
+                  disabled={capturing}
+                  onChange={(event) => onRecordingModeChange(
+                    event.currentTarget.value === 'Push to talk' ? 'Push to talk' : 'Always Listening',
+                  )}
+                >
+                  <option value="Always Listening">{t('Always Listening')}</option>
+                  <option value="Push to talk">{t('Push to talk')}</option>
+                </select>
+              </label>
+              <label>
+                <span>{t('ASR provider')}</span>
+                <select
+                  value={asrProvider}
+                  disabled={capturing}
+                  onChange={(event) => onAsrProviderChange(
+                    event.currentTarget.value === 'qwen3' ? 'qwen3' : 'whisper',
+                  )}
+                >
+                  <option value="whisper">{t('Whisper.cpp')}</option>
+                  <option value="qwen3">{t('Qwen3-ASR')}</option>
+                </select>
+              </label>
+            </div>
             <div className="record-meta">
               <strong>{t(capturing ? 'Capture active' : canStart ? 'Ready to capture' : 'Input unavailable')}</strong>
               <span>

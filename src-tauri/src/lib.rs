@@ -1,3 +1,7 @@
+use std::sync::{
+    Arc, Mutex,
+    atomic::{AtomicBool, Ordering},
+};
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 use tauri::Manager;
 
@@ -5,6 +9,70 @@ mod asr;
 mod audio;
 #[cfg(windows)]
 mod resources;
+
+#[derive(Clone)]
+struct RecordingHotkeyState {
+    audio_settings: Arc<Mutex<audio::AudioSettings>>,
+    push_toggle: Arc<AtomicBool>,
+    push_active: Arc<AtomicBool>,
+}
+
+impl RecordingHotkeyState {
+    fn update(
+        &self,
+        device_id: Option<String>,
+        vad_enabled: bool,
+        vad_threshold: f32,
+        vad_silence_duration_ms: u32,
+        vad_pre_roll_ms: u32,
+        vad_post_roll_ms: u32,
+        toggle_mode: bool,
+    ) -> Result<(), String> {
+        let mut settings = self
+            .audio_settings
+            .lock()
+            .map_err(|_| "Recording hotkey settings lock is unavailable.".to_string())?;
+        *settings = audio::AudioSettings {
+            device_id,
+            vad_enabled,
+            vad_threshold,
+            vad_silence_duration_ms,
+            vad_pre_roll_ms,
+            vad_post_roll_ms,
+        };
+        self.push_toggle.store(toggle_mode, Ordering::Release);
+        Ok(())
+    }
+
+    fn settings(&self) -> Result<audio::AudioSettings, String> {
+        self.audio_settings
+            .lock()
+            .map(|settings| settings.clone())
+            .map_err(|_| "Recording hotkey settings lock is unavailable.".to_string())
+    }
+}
+
+#[tauri::command]
+fn configure_recording_hotkey(
+    state: tauri::State<'_, RecordingHotkeyState>,
+    device_id: Option<String>,
+    vad_enabled: bool,
+    vad_threshold: f32,
+    vad_silence_duration_ms: u32,
+    vad_pre_roll_ms: u32,
+    vad_post_roll_ms: u32,
+    toggle_mode: bool,
+) -> Result<(), String> {
+    state.update(
+        device_id,
+        vad_enabled,
+        vad_threshold,
+        vad_silence_duration_ms,
+        vad_pre_roll_ms,
+        vad_post_roll_ms,
+        toggle_mode,
+    )
+}
 
 #[derive(Clone, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -157,6 +225,23 @@ pub fn run() {
                   ON transcript_segments(session_id);
               "#,
                         kind: tauri_plugin_sql::MigrationKind::Up,
+                    }, tauri_plugin_sql::Migration {
+                        version: 2,
+                        description: "add recording metadata and transcript corrections",
+                        sql: r#"
+                ALTER TABLE sessions ADD COLUMN recording_mode TEXT NOT NULL DEFAULT 'Always Listening';
+                ALTER TABLE sessions ADD COLUMN asr_provider TEXT NOT NULL DEFAULT 'whisper';
+                ALTER TABLE sessions ADD COLUMN asr_backend TEXT;
+                ALTER TABLE sessions ADD COLUMN active INTEGER NOT NULL DEFAULT 0;
+                ALTER TABLE transcript_segments ADD COLUMN segment_id INTEGER;
+                ALTER TABLE transcript_segments ADD COLUMN original_text TEXT;
+                ALTER TABLE transcript_segments ADD COLUMN corrected_text TEXT;
+                ALTER TABLE transcript_segments ADD COLUMN is_final INTEGER NOT NULL DEFAULT 1;
+                ALTER TABLE transcript_segments ADD COLUMN updated_at TEXT NOT NULL DEFAULT (datetime('now'));
+                CREATE INDEX IF NOT EXISTS idx_transcript_segments_segment
+                  ON transcript_segments(session_id, segment_id);
+              "#,
+                        kind: tauri_plugin_sql::MigrationKind::Up,
                     }],
                 )
                 .build(),
@@ -172,10 +257,39 @@ pub fn run() {
                             | tauri_plugin_global_shortcut::Modifiers::SHIFT,
                         tauri_plugin_global_shortcut::Code::Space,
                     ) {
-                        if event.state == tauri_plugin_global_shortcut::ShortcutState::Pressed {
-                            if let Some(window) = app.get_webview_window("main") {
-                                let _ = window.show();
-                                let _ = window.set_focus();
+                        if let Some(control) = app.try_state::<RecordingHotkeyState>() {
+                            match event.state {
+                                tauri_plugin_global_shortcut::ShortcutState::Pressed => {
+                                    if control.push_toggle.load(Ordering::Acquire) {
+                                        let currently_active = control.push_active.load(Ordering::Acquire);
+                                        if currently_active {
+                                            if let Some(audio) = app.try_state::<audio::AudioService>() {
+                                                let _ = audio.stop();
+                                            }
+                                            control.push_active.store(false, Ordering::Release);
+                                        } else {
+                                            if let Some(audio) = app.try_state::<audio::AudioService>()
+                                                && let Ok(settings) = control.settings()
+                                            {
+                                                let _ = audio.start(app.clone(), settings);
+                                            }
+                                            control.push_active.store(true, Ordering::Release);
+                                        }
+                                    } else if let Some(audio) = app.try_state::<audio::AudioService>()
+                                        && let Ok(settings) = control.settings()
+                                    {
+                                        let _ = audio.start(app.clone(), settings);
+                                        control.push_active.store(true, Ordering::Release);
+                                    }
+                                }
+                                tauri_plugin_global_shortcut::ShortcutState::Released => {
+                                    if !control.push_toggle.load(Ordering::Acquire)
+                                        && control.push_active.swap(false, Ordering::AcqRel)
+                                        && let Some(audio) = app.try_state::<audio::AudioService>()
+                                    {
+                                        let _ = audio.stop();
+                                    }
+                                }
                             }
                         }
                     }
@@ -185,6 +299,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             get_build_info,
             get_runtime_status,
+            configure_recording_hotkey,
             asr::get_asr_status,
             asr::get_asr_capabilities,
             asr::select_asr_provider,
@@ -256,6 +371,18 @@ pub fn run() {
                 global_shortcut: CapabilityStatus::ready("Ctrl+Shift+Space registered"),
                 asr: CapabilityStatus::not_configured("Whisper large-v3 Turbo is not downloaded."),
                 ai_runtime: CapabilityStatus::not_implemented("AI runtime not implemented"),
+            });
+            app.manage(RecordingHotkeyState {
+                audio_settings: Arc::new(Mutex::new(audio::AudioSettings {
+                    device_id: None,
+                    vad_enabled: true,
+                    vad_threshold: 0.5,
+                    vad_silence_duration_ms: 600,
+                    vad_pre_roll_ms: 240,
+                    vad_post_roll_ms: 120,
+                })),
+                push_toggle: Arc::new(AtomicBool::new(false)),
+                push_active: Arc::new(AtomicBool::new(false)),
             });
             let model_directory = app
                 .path()

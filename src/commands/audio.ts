@@ -35,3 +35,16 @@ export async function stopAudioCapture(): Promise<AudioStatus> {
   assertDesktopApp()
   return invoke<AudioStatus>('stop_audio_capture')
 }
+
+export async function configureRecordingHotkey(settings: AppSettings): Promise<void> {
+  assertDesktopApp()
+  await invoke('configure_recording_hotkey', {
+    deviceId: settings.microphone || 'default',
+    vadEnabled: settings.vadEnabled,
+    vadThreshold: settings.vadThreshold,
+    vadSilenceDurationMs: settings.vadSilenceDurationMs,
+    vadPreRollMs: settings.vadPreRollMs,
+    vadPostRollMs: settings.vadPostRollMs,
+    toggleMode: settings.pushToTalkToggle,
+  })
+}

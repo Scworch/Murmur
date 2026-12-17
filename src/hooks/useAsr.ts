@@ -16,6 +16,7 @@ import type {
   LoadStatus,
   TranscriptUpdate,
 } from '../types'
+import { upsertTranscriptSegment } from '../database/client'
 
 const INITIAL_STATUS: AsrStatus = {
   provider: 'whisper',
@@ -30,7 +31,7 @@ const INITIAL_STATUS: AsrStatus = {
   error: null,
 }
 
-export function useAsr(isDesktopApp: boolean) {
+export function useAsr(isDesktopApp: boolean, activeSessionId: number | null) {
   const [status, setStatus] = useState(INITIAL_STATUS)
   const [statusState, setStatusState] = useState<LoadStatus>(isDesktopApp ? 'loading' : 'unavailable')
   const [capabilities, setCapabilities] = useState<AsrCapabilities | null>(null)
@@ -59,6 +60,11 @@ export function useAsr(isDesktopApp: boolean) {
           next.sort((left, right) => left.startMs - right.startMs)
           return next.slice(-50)
         })
+        if (activeSessionId !== null) {
+          void upsertTranscriptSegment(activeSessionId, event.payload).catch((reason: unknown) => {
+            setError(reason instanceof Error ? reason.message : 'Could not save transcript segment.')
+          })
+        }
       }),
       listen<string>('asr-error', (event) => {
         if (active) setError(event.payload)
@@ -97,7 +103,7 @@ export function useAsr(isDesktopApp: boolean) {
       active = false
       unlistenFunctions.forEach((unlistenEvent) => unlistenEvent())
     }
-  }, [isDesktopApp])
+  }, [activeSessionId, isDesktopApp])
 
   const download = useCallback(async () => {
     setError(null)

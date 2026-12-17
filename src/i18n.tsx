@@ -153,6 +153,20 @@ const russianMessages: Record<string, string> = {
   'Session history uses Murmur’s local SQLite database. This browser preview does not have desktop storage access.':
     'История сессий хранится в локальной базе SQLite Murmur. В этом браузерном режиме нет доступа к хранилищу приложения.',
   'No saved sessions': 'Нет сохранённых сессий',
+  'Completed recordings will appear here and remain available after restart.':
+    'Завершённые записи появятся здесь и останутся доступны после перезапуска.',
+  'Rename session': 'Переименовать сессию',
+  'Rename': 'Переименовать',
+  'Delete': 'Удалить',
+  'Close': 'Закрыть',
+  'Actions': 'Действия',
+  'Edit': 'Изменить',
+  'Edit transcript segment': 'Изменить фрагмент расшифровки',
+  'Delete this session and all transcript segments?':
+    'Удалить эту сессию и все её фрагменты расшифровки?',
+  'Automatic': 'Автоматически',
+  'Always Listening': 'Всегда слушает',
+  'Push to talk': 'Нажатие для речи',
   'Session records will appear here when audio capture is implemented.':
     'Записи сессий будут отображаться здесь после сохранения аудиозахвата.',
   'Sessions saved in the local database': 'Сессии в локальной базе данных',
@@ -184,6 +198,10 @@ const russianMessages: Record<string, string> = {
   'Start and stop capture manually from Home.': 'Запускайте и останавливайте захват вручную на главной странице.',
   'Continuous capture': 'Непрерывный захват',
   'Push to talk (not active)': 'Нажатие для речи (неактивно)',
+  'Push-to-talk behavior': 'Поведение нажатия для речи',
+  'Control hold or toggle behavior for the global shortcut.': 'Выберите удержание или переключение глобальной горячей клавишей.',
+  'Toggle mode': 'Режим переключения',
+  'Hold mode': 'Режим удержания',
   'Voice activity detection': 'Обнаружение речи',
   'Silero runs locally on 16 kHz mono frames; audio is not stored.':
     'Silero локально анализирует монофрагменты 16 кГц; аудио не сохраняется.',

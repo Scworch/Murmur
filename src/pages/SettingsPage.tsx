@@ -223,10 +223,32 @@ export function SettingsPage({
               </AudioSettingRow>
 
               <AudioSettingRow label="Recording mode" detail="Start and stop capture manually from Home.">
-                <strong className="settings-value">
-                  {t(settings.recordingMode === 'Continuous' ? 'Continuous capture' : 'Push to talk (not active)')}
-                </strong>
+                <select
+                  aria-label={t('Recording mode')}
+                  value={settings.recordingMode}
+                  disabled={capturing || preferencesStatus === 'loading'}
+                  onChange={(event) => onSettingsChange({
+                    recordingMode: event.currentTarget.value === 'Push to talk'
+                      ? 'Push to talk'
+                      : 'Always Listening',
+                  })}
+                >
+                  <option value="Always Listening">{t('Always Listening')}</option>
+                  <option value="Push to talk">{t('Push to talk')}</option>
+                </select>
               </AudioSettingRow>
+              {settings.recordingMode === 'Push to talk' ? (
+                <AudioSettingRow label="Push-to-talk behavior" detail="Control hold or toggle behavior for the global shortcut.">
+                  <label className="toggle-control">
+                    <input
+                      type="checkbox"
+                      checked={settings.pushToTalkToggle}
+                      onChange={(event) => onSettingsChange({ pushToTalkToggle: event.currentTarget.checked })}
+                    />
+                    <span>{t(settings.pushToTalkToggle ? 'Toggle mode' : 'Hold mode')}</span>
+                  </label>
+                </AudioSettingRow>
+              ) : null}
             </div>
 
             <header className="settings-section-heading settings-subsection-heading">

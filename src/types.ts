@@ -60,7 +60,8 @@ export interface AppSettings {
   vadSilenceDurationMs: number
   vadPreRollMs: number
   vadPostRollMs: number
-  recordingMode: 'Continuous' | 'Push to talk'
+  recordingMode: 'Always Listening' | 'Push to talk'
+  pushToTalkToggle: boolean
   asrProvider: AsrProviderKind
   asrBackend: AsrBackend
   interfaceMode: 'Dark' | 'Light'
@@ -146,6 +147,25 @@ export interface SessionRecord {
   ended_at: string | null
   duration_seconds: number
   status: string
+  recording_mode: 'Always Listening' | 'Push to talk'
+  asr_provider: 'whisper' | 'qwen3'
+  asr_backend: string | null
+  active: number
   created_at: string
   updated_at: string
+}
+
+export interface SessionTranscriptSegment {
+  id: number
+  session_id: number
+  segment_id: number | null
+  start_ms: number
+  end_ms: number
+  text: string
+  original_text: string | null
+  corrected_text: string | null
+  confidence: number | null
+  language: string | null
+  is_final: number
+  created_at: string
 }
