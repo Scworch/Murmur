@@ -193,12 +193,12 @@ const russianMessages: Record<string, string> = {
   'Choose a folder containing GGUF models to start llama.cpp.':
     'Чтобы запустить llama.cpp, выберите папку с моделями GGUF.',
   'Server stopped': 'Сервер остановлен',
-  'Gemma 3n E2B': 'Gemma 3n E2B',
-  'Gemma 3n E4B': 'Gemma 3n E4B',
-  'Compact multilingual and multimodal model; reserve extra memory for its runtime components.':
-    'Компактная мультиязычная мультимодальная модель; заложите дополнительную память для компонентов среды.',
-  'Higher-quality multilingual and multimodal assistance; use a 12 GB VRAM class or CPU / hybrid.':
-    'Более качественная мультиязычная мультимодальная модель; рекомендуется 12 ГБ видеопамяти или CPU / гибридный режим.',
+  'Gemma 4 E2B': 'Gemma 4 E2B',
+  'Gemma 4 E4B': 'Gemma 4 E4B',
+  'Compact multilingual, multimodal, reasoning and coding model for local work.':
+    'Компактная мультиязычная мультимодальная модель для рассуждений и программирования в локальной среде.',
+  'Higher-quality multilingual, multimodal, reasoning and agentic coding assistance.':
+    'Более качественная мультиязычная мультимодальная модель для рассуждений и агентного программирования.',
   LOCAL: 'ЛОКАЛЬНО',
   LOADING: 'ЗАГРУЗКА',
   ERROR: 'ОШИБКА',

@@ -30,13 +30,13 @@ const CATALOG_FILES: &[CatalogFile] = &[
         quantization: "Q4_K_M",
     },
     CatalogFile {
-        id: "gemma3n-e2b",
-        repository: "unsloth/gemma-3n-E2B-it-GGUF",
+        id: "gemma4-e2b",
+        repository: "unsloth/gemma-4-E2B-it-GGUF",
         quantization: "Q4_K_M",
     },
     CatalogFile {
-        id: "gemma3n-e4b",
-        repository: "unsloth/gemma-3n-E4B-it-GGUF",
+        id: "gemma4-e4b",
+        repository: "unsloth/gemma-4-E4B-it-GGUF",
         quantization: "Q4_K_M",
     },
     CatalogFile {
