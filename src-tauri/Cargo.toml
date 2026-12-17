@@ -1,6 +1,6 @@
 [package]
 name = "murmur"
-version = "0.2.1"
+version = "0.2.2"
 description = "A Tauri App"
 authors = ["you"]
 license = ""
@@ -46,7 +46,7 @@ zip = { version = "2.4.2", default-features = false, features = ["deflate"] }
 hypomnesis = { version = "0.2.16", default-features = false, features = ["dxgi", "pdh"] }
 mslnk = "0.1.8"
 sysinfo = { version = "0.37.2", default-features = false, features = ["system"] }
-windows = { version = "0.62.2", features = ["Win32_System_Performance"] }
+windows = { version = "0.62.2", features = ["Win32_Graphics_Dxgi", "Win32_Graphics_Dxgi_Common", "Win32_System_Performance"] }
 whisper-rs = { version = "0.16.0", default-features = false, features = ["cuda"] }
 
 [target."cfg(not(windows))".dependencies]

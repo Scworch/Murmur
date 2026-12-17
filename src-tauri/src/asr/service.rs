@@ -25,6 +25,7 @@ use tauri::{AppHandle, Emitter};
 
 const MODEL_FILENAME: &str = "ggml-large-v3-turbo.bin";
 const MODEL_SIZE_BYTES: u64 = 1_624_555_275;
+const QWEN_MODEL_SIZE_BYTES: u64 = 4_698_521_512;
 const MODEL_SHA256: &str = "1fc70f774d38eb169993ac391eea357ef47c88757ef72ee5943879b7e8e2bc69";
 const MODEL_DOWNLOAD_URL: &str = "https://huggingface.co/ggerganov/whisper.cpp/resolve/5359861c739e955e79d9a303bcbc70fb988958b1/ggml-large-v3-turbo.bin";
 const MAX_QUEUED_SEGMENTS: usize = 4;
@@ -209,7 +210,7 @@ impl AsrService {
             AsrProviderKind::Qwen3 => (
                 self.inner.qwen_model_path.clone(),
                 qwen_model_is_downloaded(&self.inner.qwen_model_path),
-                4_696_521_512,
+                QWEN_MODEL_SIZE_BYTES,
             ),
         };
         *self
@@ -368,7 +369,7 @@ impl AsrService {
                     "Downloading Whisper large-v3 Turbo from Hugging Face.".to_string(),
                 ),
                 AsrProviderKind::Qwen3 => (
-                    Some(4_696_521_512),
+                    None,
                     "Preparing the local Qwen runtime and downloading Qwen3-ASR from Hugging Face."
                         .to_string(),
                 ),
@@ -628,7 +629,7 @@ fn run_worker(
                         )) as Box<dyn AsrProvider>,
                         qwen_model_path.clone(),
                         qwen_model_is_downloaded(&qwen_model_path),
-                        4_696_521_512,
+                        QWEN_MODEL_SIZE_BYTES,
                     ),
                 };
                 provider = next_provider;
@@ -652,17 +653,65 @@ fn run_worker(
                     );
                     continue;
                 }
-                let result = provider.download_model(&active_model_path);
+                let progress_stop = Arc::new(AtomicBool::new(false));
+                let monitor_stop = Arc::clone(&progress_stop);
+                let monitor_status = Arc::clone(&status);
+                let monitor_app = app.clone();
+                let monitor_path = active_model_path.clone();
+                let progress_monitor = thread::Builder::new()
+                    .name("murmur-qwen-download-progress".to_string())
+                    .spawn(move || {
+                        while !monitor_stop.load(Ordering::Acquire) {
+                            match qwen_model_bytes(&monitor_path) {
+                                Ok(received) if received > 0 => {
+                                    update_status(&monitor_status, &monitor_app, |current| {
+                                        current.downloaded_bytes =
+                                            received.min(QWEN_MODEL_SIZE_BYTES);
+                                        current.total_bytes = Some(QWEN_MODEL_SIZE_BYTES);
+                                        current.detail = format!(
+                                            "Downloading Qwen3-ASR model: {:.1} of {:.1} GiB.",
+                                            current.downloaded_bytes as f64 / 1_073_741_824.0,
+                                            QWEN_MODEL_SIZE_BYTES as f64 / 1_073_741_824.0
+                                        );
+                                    });
+                                }
+                                Ok(_) => {}
+                                Err(error) => {
+                                    log::debug!(
+                                        "Could not read Qwen model download progress: {error}"
+                                    );
+                                }
+                            }
+                            thread::sleep(Duration::from_millis(400));
+                        }
+                    });
+                let result = match progress_monitor {
+                    Ok(progress_monitor) => {
+                        let result = provider.download_model(&active_model_path);
+                        progress_stop.store(true, Ordering::Release);
+                        if progress_monitor.join().is_err() {
+                            log::error!("The Qwen model progress monitor stopped unexpectedly.");
+                        }
+                        result
+                    }
+                    Err(error) => {
+                        progress_stop.store(true, Ordering::Release);
+                        Err(format!(
+                            "Could not monitor the Qwen model download: {error}"
+                        ))
+                    }
+                };
                 downloading.store(false, Ordering::Release);
                 match result {
                     Ok(()) => update_status(&status, &app, |current| {
                         current.state = AsrState::Idle;
                         current.model_downloaded = qwen_model_is_downloaded(&active_model_path);
                         current.downloaded_bytes = if current.model_downloaded {
-                            4_696_521_512
+                            QWEN_MODEL_SIZE_BYTES
                         } else {
                             0
                         };
+                        current.total_bytes = Some(QWEN_MODEL_SIZE_BYTES);
                         current.detail = provider.get_status().detail;
                         current.error = None;
                     }),
@@ -784,6 +833,42 @@ fn update_download_progress(status: &Arc<Mutex<AsrStatus>>, app: &AppHandle, rec
             MODEL_SIZE_BYTES as f64 / 1_073_741_824.0
         );
     });
+}
+
+fn qwen_model_bytes(directory: &Path) -> Result<u64, String> {
+    let entries = match fs::read_dir(directory) {
+        Ok(entries) => entries,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(0),
+        Err(error) => return Err(format!("Could not scan the Qwen model directory: {error}")),
+    };
+    let mut total = 0_u64;
+    for entry in entries {
+        let entry = entry.map_err(|error| format!("Could not read a Qwen model file: {error}"))?;
+        let file_type = entry
+            .file_type()
+            .map_err(|error| format!("Could not inspect a Qwen model file: {error}"))?;
+        if file_type.is_dir() {
+            total = total.saturating_add(qwen_model_bytes(&entry.path())?);
+        } else if file_type.is_file() && is_qwen_weight_file(&entry.path()) {
+            let size = entry
+                .metadata()
+                .map_err(|error| format!("Could not read Qwen model file size: {error}"))?
+                .len();
+            total = total.saturating_add(size);
+        }
+    }
+    Ok(total)
+}
+
+fn is_qwen_weight_file(path: &Path) -> bool {
+    let filename = path
+        .file_name()
+        .and_then(|name| name.to_str())
+        .unwrap_or_default();
+    path.extension()
+        .and_then(|extension| extension.to_str())
+        .is_some_and(|extension| extension.eq_ignore_ascii_case("safetensors"))
+        || (filename.contains(".safetensors") && filename.ends_with(".incomplete"))
 }
 
 fn download_model_file(
@@ -975,9 +1060,42 @@ fn emit_asr_error(app: &AppHandle, message: &str) {
 
 #[cfg(test)]
 mod tests {
-    use super::verify_model_integrity;
+    use super::{qwen_model_bytes, verify_model_integrity};
 
     const ABC_SHA256: &str = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
+
+    #[test]
+    fn qwen_download_progress_counts_completed_and_partial_weight_files() {
+        let directory = std::env::temp_dir().join(format!(
+            "murmur-qwen-progress-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let download_cache = directory
+            .join(".cache")
+            .join("huggingface")
+            .join("download");
+        std::fs::create_dir_all(&download_cache).unwrap();
+        std::fs::File::create(directory.join("model.safetensors"))
+            .unwrap()
+            .set_len(11)
+            .unwrap();
+        std::fs::File::create(download_cache.join("model-00002.safetensors.incomplete"))
+            .unwrap()
+            .set_len(7)
+            .unwrap();
+        std::fs::File::create(directory.join("config.json"))
+            .unwrap()
+            .set_len(13)
+            .unwrap();
+
+        assert_eq!(qwen_model_bytes(&directory).unwrap(), 18);
+
+        std::fs::remove_dir_all(directory).unwrap();
+    }
 
     #[test]
     fn model_integrity_verification_accepts_the_expected_size_and_digest() {

@@ -9,6 +9,7 @@ import {
   getModelStorageStatus,
   getLlmRuntimeStatus,
   installLlmRuntime,
+  startLlmRuntime,
   getModelManagerStatus,
   loadLlmModel,
   pullLlmModel,
@@ -348,6 +349,20 @@ export function LlmSettingsSection({
     }
   }, [refreshModels, refreshRuntimeStatuses])
 
+  const startRuntime = useCallback(async (provider: LlmProviderKind) => {
+    setInstallingRuntime(provider)
+    setError(null)
+    try {
+      const status = await startLlmRuntime(provider, settings.llmEndpoint, searchDirectories)
+      setRuntimeStatuses((current) => ({ ...current, [provider]: status }))
+      await refreshModels()
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : String(reason))
+    } finally {
+      setInstallingRuntime(null)
+    }
+  }, [refreshModels, searchDirectories, settings.llmEndpoint])
+
   const models = discovery?.models ?? []
   const selectedModelPresent = models.some((model) => model.id === settings.llmModel)
   const progressModel = downloadProgress?.model === busyModel ? downloadProgress.progress : null
@@ -465,6 +480,16 @@ export function LlmSettingsSection({
                     </div>
                   ) : null}
                   <div className="llm-runtime-install-actions">
+                    {provider === 'llamaCpp' && status?.installed && !status.running ? (
+                      <button
+                        type="button"
+                        className="retry-button"
+                        disabled={isInstalling || installingRuntime !== null || searchDirectories.length === 0}
+                        onClick={() => { void startRuntime(provider) }}
+                      >
+                        {t(isInstalling ? 'Starting…' : 'Start server')}
+                      </button>
+                    ) : null}
                     <button
                       type="button"
                       className="retry-button"
@@ -482,6 +507,11 @@ export function LlmSettingsSection({
                       {t('Check status')}
                     </button>
                   </div>
+                  {provider === 'llamaCpp' && status?.installed && !status.running && searchDirectories.length === 0 ? (
+                    <small className="llm-runtime-start-hint">
+                      {t('Choose a folder containing GGUF models to start llama.cpp.')}
+                    </small>
+                  ) : null}
                 </article>
               )
             })}
@@ -509,11 +539,22 @@ export function LlmSettingsSection({
             <span>
               {discovery?.runtimeAvailable
                 ? t(discovery.runtimeDetail)
-                : discovery?.runtimeDetail
-                  ? t(discovery.runtimeDetail)
+                : discovery
+                  ? t(settings.llmProvider === 'llamaCpp'
+                    ? 'llama.cpp is not responding. Start the installed server to list and load GGUF models.'
+                    : 'The selected local model provider is not responding. Start it and refresh the model list.')
                   : t('Checking local runtime')}
             </span>
           </div>
+          {discovery && !discovery.runtimeAvailable ? (
+            <details className="llm-runtime-diagnostics">
+              <summary>{t('Connection details')}</summary>
+              <code>{discovery.runtimeDetail}</code>
+              {settings.llmProvider === 'llamaCpp' ? (
+                <small>{t('Ollama-managed models are only listed with Ollama selected; llama.cpp uses GGUF models.')}</small>
+              ) : null}
+            </details>
+          ) : null}
           {discovery?.scanErrors.map((scanError) => (
             <p className="inline-error" role="alert" key={scanError}>{t(scanError)}</p>
           ))}
@@ -735,11 +776,11 @@ export function LlmSettingsSection({
           </p>
 
           {models.length > 0 ? (
-            <>
-              <header className="settings-section-heading settings-subsection-heading">
-                <h2>{t('Detected models')}</h2>
-                <p>{t('{count} models found').replace('{count}', String(models.length))}</p>
-              </header>
+            <details className="llm-detected-models" open>
+              <summary>
+                <strong>{t('Detected models')}</strong>
+                <span>{t('{count} models found').replace('{count}', String(models.length))}</span>
+              </summary>
               <div className="llm-model-list">
                 {models.map((model) => (
                   <article className="llm-model-row" key={`${model.provider}:${model.id}`}>
@@ -747,7 +788,11 @@ export function LlmSettingsSection({
                       <div className="llm-model-heading">
                         <strong>{model.name}</strong>
                         <span className={`llm-model-state${model.loaded ? ' is-loaded' : ''}`}>
-                          {t(model.loaded ? 'Loaded' : model.compatible ? 'Available' : 'Not indexed')}
+                          {t(model.loaded
+                            ? 'Loaded'
+                            : model.source === 'gguf' && !discovery?.runtimeAvailable
+                              ? 'Server stopped'
+                              : model.compatible ? 'Available' : 'Not indexed')}
                         </span>
                       </div>
                       <small>
@@ -759,7 +804,9 @@ export function LlmSettingsSection({
                           model.contextLength ? `${model.contextLength.toLocaleString()} ${t('context')}` : null,
                         ].filter(Boolean).join(' · ')}
                       </small>
-                      {!model.compatible ? <small>{t(model.compatibilityDetail)}</small> : null}
+                      {!model.compatible || (model.source === 'gguf' && !discovery?.runtimeAvailable)
+                        ? <small>{t(model.compatibilityDetail)}</small>
+                        : null}
                     </div>
                     <div className="llm-model-actions">
                       <button
@@ -803,7 +850,7 @@ export function LlmSettingsSection({
                   </article>
                 ))}
               </div>
-            </>
+            </details>
           ) : null}
 
           {modelDetails ? (

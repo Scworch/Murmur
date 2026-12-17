@@ -45,6 +45,7 @@ export async function processThought(
     clarificationHistory,
     sequentialModelLoading: settings.sequentialModelLoading,
     modelUnloadDelaySeconds: settings.modelUnloadDelaySeconds,
+    maxLlmRamPercent: settings.maxLlmRamPercent,
     options,
   })
 }

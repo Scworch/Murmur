@@ -101,6 +101,15 @@ export async function installLlmRuntime(provider: LlmProviderKind): Promise<Runt
   return invoke<RuntimeInstallStatus>('install_llm_runtime', { provider })
 }
 
+export async function startLlmRuntime(
+  provider: LlmProviderKind,
+  endpoint: string,
+  directories: string[],
+): Promise<RuntimeInstallStatus> {
+  assertDesktopApp()
+  return invoke<RuntimeInstallStatus>('start_llm_runtime', { provider, endpoint, directories })
+}
+
 export async function getModelManagerStatus(): Promise<import('../types').ModelManagerStatus> {
   assertDesktopApp()
   return invoke<import('../types').ModelManagerStatus>('get_model_manager_status')

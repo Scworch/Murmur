@@ -95,8 +95,10 @@ fn scan_directory(
                 context_length,
                 loaded: false,
                 lifecycle_managed: false,
-                compatible: false,
-                compatibility_detail: "GGUF format is supported by llama.cpp; the connected server must also index this file before it can be loaded.".to_string(),
+                compatible: true,
+                compatibility_detail:
+                    "GGUF is compatible with llama.cpp; start the local server to load this model."
+                        .to_string(),
                 supports_chat: true,
                 supports_embeddings: true,
             };

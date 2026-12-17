@@ -462,6 +462,7 @@ pub fn run() {
             llm::get_model_storage_status,
             llm::get_llm_runtime_status,
             llm::install_llm_runtime,
+            llm::start_llm_runtime,
             resource_manager::get_model_manager_status,
             resource_manager::clear_model_operation_queue,
             resource_manager::set_model_manager_active,

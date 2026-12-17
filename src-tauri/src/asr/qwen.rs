@@ -16,7 +16,7 @@ use std::{
 };
 
 const MODEL_REPO: &str = "Qwen/Qwen3-ASR-1.7B";
-const MODEL_SIZE_BYTES: u64 = 4_696_521_512;
+const MODEL_SIZE_BYTES: u64 = 4_698_521_512;
 const QWEN_PACKAGE: &str = "qwen-asr==0.0.6";
 const CUDA_TORCH_INDEX: &str = "https://download.pytorch.org/whl/cu128";
 const CPU_TORCH_INDEX: &str = "https://download.pytorch.org/whl/cpu";

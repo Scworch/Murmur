@@ -45,6 +45,11 @@ function percentageTone(value: number | null): 'muted' | 'low' | 'medium' | 'hig
   return 'critical'
 }
 
+function memoryPercent(bytes: number | null, totalBytes: number | null): number | null {
+  if (bytes === null || totalBytes === null || totalBytes <= 0) return null
+  return Math.min(100, bytes / totalBytes * 100)
+}
+
 function ProcessPercentage({ label, value }: { label: string; value: number | null }) {
   return (
     <span className="resource-process-usage-item">
@@ -56,13 +61,30 @@ function ProcessPercentage({ label, value }: { label: string; value: number | nu
   )
 }
 
-function processUsage(process: ProcessResourceMetrics) {
+function ProcessMemory({ label, bytes, totalBytes }: {
+  label: string
+  bytes: number | null
+  totalBytes: number | null
+}) {
+  const percent = memoryPercent(bytes, totalBytes)
+  return (
+    <span className="resource-process-usage-item">
+      {label}
+      <strong data-tone={percentageTone(percent)}>
+        {bytes === null ? '—' : megabytes(bytes)}
+        {percent === null ? '' : ` · ${percent.toFixed(1)}%`}
+      </strong>
+    </span>
+  )
+}
+
+function processUsage(process: ProcessResourceMetrics, metrics: ResourceMetrics) {
   return (
     <span className="resource-process-usage">
       <ProcessPercentage label="CPU" value={process.cpuPercent} />
       <ProcessPercentage label="GPU" value={process.gpuPercent} />
-      <span className="resource-process-usage-item">RAM <strong>{megabytes(process.ramBytes)}</strong></span>
-      <span className="resource-process-usage-item">VRAM <strong>{megabytes(process.gpuMemoryBytes)}</strong></span>
+      <ProcessMemory label="RAM" bytes={process.ramBytes} totalBytes={metrics.ramTotalBytes} />
+      <ProcessMemory label="VRAM" bytes={process.gpuMemoryBytes} totalBytes={metrics.gpuMemoryTotalBytes} />
     </span>
   )
 }
@@ -100,7 +122,7 @@ function ProcessResourcePopover({ metrics }: { metrics: ResourceMetrics | null }
                   {process.parentPid !== null ? ` · ${t('Parent PID')} ${process.parentPid}` : ` · ${t('No parent process')}`}
                 </small>
               </span>
-              {processUsage(process)}
+              {metrics ? processUsage(process, metrics) : null}
             </li>
           ))}
         </ul>
@@ -207,12 +229,14 @@ export function ResourceStatusBar({
   const t = useTranslate()
   const language = useInterfaceLanguage()
   const unavailable = !isDesktopApp || metrics === null
+  const ramPercent = memoryPercent(metrics?.ramBytes ?? null, metrics?.ramTotalBytes ?? null)
+  const vramPercent = memoryPercent(metrics?.gpuMemoryBytes ?? null, metrics?.gpuMemoryTotalBytes ?? null)
   const gpuUsage = unavailable
     ? '—'
-    : `${metrics.gpuPercent === null ? '—' : `${metrics.gpuPercent.toFixed(1)}%`} · VRAM ${megabytes(metrics.gpuMemoryBytes)}`
+    : `${metrics.gpuPercent === null ? '—' : `${metrics.gpuPercent.toFixed(1)}%`} · VRAM ${megabytes(metrics.gpuMemoryBytes)}${vramPercent === null ? '' : ` · ${vramPercent.toFixed(1)}%`}`
   const downloadPercent = asrStatus.totalBytes
     ? Math.min(100, Math.round(asrStatus.downloadedBytes / asrStatus.totalBytes * 100))
-    : 0
+    : null
   const llmProgress = llmDownloadProgress?.progress
   const llmTotal = typeof llmProgress?.total === 'number' ? llmProgress.total : null
   const llmCompleted = typeof llmProgress?.completed === 'number' ? llmProgress.completed : null
@@ -253,12 +277,15 @@ export function ResourceStatusBar({
       <span className="resource-status-value">
         <strong>RAM</strong>
         <span>{unavailable ? '—' : megabytes(metrics.ramBytes)}</span>
+        {!unavailable && ramPercent !== null ? (
+          <strong data-tone={percentageTone(ramPercent)}>{ramPercent.toFixed(1)}%</strong>
+        ) : null}
       </span>
       {downloadLabel ? (
         <div className="resource-status-download" role="status" data-debug-name="Status bar / Download activity">
           <span className="download-activity-dot" aria-hidden="true" />
           <strong title={downloadLabel}>{downloadLabel}</strong>
-          <span>{currentPercent === null ? t('In progress') : `${currentPercent}%`}</span>
+          <span>{currentPercent === null ? t(asrStatus.state === 'downloading' ? 'Preparing model…' : 'In progress') : `${currentPercent}%`}</span>
           {asrStatus.state === 'downloading' ? (
             <button
               type="button"

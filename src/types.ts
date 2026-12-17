@@ -216,7 +216,9 @@ export interface ResourceMetrics {
   cpuPercent: number
   gpuPercent: number | null
   ramBytes: number
+  ramTotalBytes: number
   gpuMemoryBytes: number | null
+  gpuMemoryTotalBytes: number | null
   processCount: number
   processes: ProcessResourceMetrics[]
   updatedAtUnixMs: number

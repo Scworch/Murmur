@@ -4,7 +4,8 @@ use sha2::{Digest, Sha256};
 use std::fs::{self, OpenOptions};
 use std::io::{Read, Write};
 use std::path::{Component, Path, PathBuf};
-use std::process::Command;
+use std::process::{Command, Stdio};
+use std::thread;
 use std::time::{Duration, Instant};
 use tauri::{AppHandle, Emitter, Manager};
 
@@ -85,6 +86,100 @@ pub fn install_llm_runtime(
         LlmProviderKind::Ollama => install_ollama(&app),
         LlmProviderKind::LlamaCpp => install_llama_cpp(&app),
     }
+}
+
+pub fn start_llm_runtime(
+    app: AppHandle,
+    provider: LlmProviderKind,
+    endpoint: String,
+    directories: Vec<String>,
+) -> Result<RuntimeInstallStatus, String> {
+    if provider != LlmProviderKind::LlamaCpp {
+        return Err(
+            "Starting an installed runtime from Murmur is supported for llama.cpp only."
+                .to_string(),
+        );
+    }
+
+    let endpoint = super::provider::validate_local_endpoint(&endpoint)?;
+    let current = get_llm_runtime_status(app.clone(), provider, endpoint.clone())?;
+    if current.running {
+        return Ok(current);
+    }
+    let executable = current.executable_path.map(PathBuf::from).ok_or_else(|| {
+        "llama-server.exe was not found. Install llama.cpp or add its folder to PATH.".to_string()
+    })?;
+    let (models, _) = super::gguf::scan_directories(&directories);
+    let model_directory = models
+        .iter()
+        .filter_map(|model| model.path.as_deref())
+        .filter_map(|path| Path::new(path).parent())
+        .find(|directory| directory.is_dir())
+        .ok_or_else(|| {
+            "No valid GGUF models were found in the selected search folders.".to_string()
+        })?;
+    let port = local_endpoint_port(&endpoint)?;
+    let mut command = Command::new(&executable);
+    command
+        .arg("--host")
+        .arg("127.0.0.1")
+        .arg("--port")
+        .arg(port.to_string())
+        .arg("--models-dir")
+        .arg(model_directory)
+        .arg("--models-max")
+        .arg("1")
+        .arg("--no-ui")
+        .arg("--no-models-autoload")
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .current_dir(executable.parent().unwrap_or(Path::new(".")));
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        command.creation_flags(0x08000000);
+    }
+    let mut process = command
+        .spawn()
+        .map_err(|error| format!("Could not start llama.cpp server: {error}"))?;
+
+    let deadline = Instant::now() + Duration::from_secs(20);
+    while Instant::now() < deadline {
+        if llama_server_responds(&endpoint) {
+            return get_llm_runtime_status(app, provider, endpoint);
+        }
+        let process_status = match process.try_wait() {
+            Ok(status) => status,
+            Err(error) => {
+                if let Err(kill_error) = process.kill() {
+                    log::warn!("Could not stop the unresponsive llama.cpp process: {kill_error}");
+                }
+                if let Err(wait_error) = process.wait() {
+                    log::warn!("Could not reap the llama.cpp process: {wait_error}");
+                }
+                return Err(format!(
+                    "Could not check the llama.cpp server process: {error}"
+                ));
+            }
+        };
+        if let Some(status) = process_status {
+            return Err(format!(
+                "llama.cpp server exited before becoming ready ({status}). Check that the selected folder contains a supported GGUF model."
+            ));
+        }
+        thread::sleep(Duration::from_millis(300));
+    }
+
+    if let Err(error) = process.kill() {
+        log::warn!("Could not stop the llama.cpp process after startup timed out: {error}");
+    }
+    if let Err(error) = process.wait() {
+        log::warn!("Could not reap the llama.cpp process after startup timed out: {error}");
+    }
+    Err(format!(
+        "llama.cpp server did not respond at {endpoint} within 20 seconds. Check its model files and port."
+    ))
 }
 
 fn install_ollama(app: &AppHandle) -> Result<RuntimeInstallStatus, String> {
@@ -454,8 +549,19 @@ fn find_ollama_executable() -> Option<PathBuf> {
 }
 
 fn find_llama_server(app: &AppHandle) -> Option<PathBuf> {
-    let base = app.path().app_local_data_dir().ok()?.join("llama.cpp");
-    find_llama_server_in_dir(&base)
+    let bundled = app
+        .path()
+        .app_local_data_dir()
+        .ok()
+        .and_then(|directory| find_llama_server_in_dir(&directory.join("llama.cpp")));
+    bundled.or_else(|| {
+        std::env::var_os("PATH").and_then(|paths| {
+            std::env::split_paths(&paths).find_map(|directory| {
+                let candidate = directory.join("llama-server.exe");
+                candidate.is_file().then_some(candidate)
+            })
+        })
+    })
 }
 
 fn find_llama_server_in_dir(directory: &Path) -> Option<PathBuf> {
@@ -497,6 +603,31 @@ fn emit_install_progress(
     if let Err(error) = app.emit("llm-runtime-install-progress", payload) {
         log::error!("Could not report local runtime installation progress: {error}");
     }
+}
+
+fn llama_server_responds(endpoint: &str) -> bool {
+    let endpoint = endpoint.trim_end_matches('/');
+    agent()
+        .get(format!("{endpoint}/models"))
+        .call()
+        .or_else(|_| agent().get(format!("{endpoint}/v1/models")).call())
+        .is_ok()
+}
+
+fn local_endpoint_port(endpoint: &str) -> Result<u16, String> {
+    let authority = endpoint
+        .strip_prefix("http://")
+        .ok_or_else(|| "The llama.cpp address must use http://.".to_string())?;
+    let port = if authority.starts_with('[') {
+        authority
+            .split_once(']')
+            .and_then(|(_, remainder)| remainder.strip_prefix(':'))
+    } else {
+        authority.rsplit_once(':').map(|(_, port)| port)
+    };
+    port.unwrap_or("80")
+        .parse::<u16>()
+        .map_err(|_| "The llama.cpp address has an invalid port.".to_string())
 }
 
 fn select_llama_asset(releases: &[GithubRelease]) -> Option<(&GithubAsset, &str)> {
@@ -547,5 +678,12 @@ mod tests {
             assets: vec![asset("llama-b1234-bin-macos-arm64.zip")],
         }];
         assert!(select_llama_asset(&releases).is_none());
+    }
+
+    #[test]
+    fn extracts_ports_from_ipv4_and_ipv6_loopback_endpoints() {
+        assert_eq!(local_endpoint_port("http://127.0.0.1:8080").unwrap(), 8080);
+        assert_eq!(local_endpoint_port("http://[::1]:9090").unwrap(), 9090);
+        assert_eq!(local_endpoint_port("http://localhost").unwrap(), 80);
     }
 }

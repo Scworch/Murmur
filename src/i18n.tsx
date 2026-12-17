@@ -179,6 +179,26 @@ const russianMessages: Record<string, string> = {
   'Capture pipeline status': 'Состояние аудиоконвейера',
   'Whisper ASR': 'Распознавание Whisper',
   'Qwen3-ASR': 'Qwen3-ASR',
+  'Starting…': 'Запуск…',
+  'Start server': 'Запустить сервер',
+  'Preparing model…': 'Подготовка модели…',
+  'Preparing runtime…': 'Подготовка среды…',
+  'Connection details': 'Подробности подключения',
+  'llama.cpp is not responding. Start the installed server to list and load GGUF models.':
+    'llama.cpp не отвечает. Запустите установленный сервер, чтобы увидеть и загрузить модели GGUF.',
+  'The selected local model provider is not responding. Start it and refresh the model list.':
+    'Выбранная локальная среда моделей не отвечает. Запустите её и обновите список моделей.',
+  'Ollama-managed models are only listed with Ollama selected; llama.cpp uses GGUF models.':
+    'Модели Ollama отображаются только при выборе Ollama; llama.cpp использует модели GGUF.',
+  'Choose a folder containing GGUF models to start llama.cpp.':
+    'Чтобы запустить llama.cpp, выберите папку с моделями GGUF.',
+  'Server stopped': 'Сервер остановлен',
+  'Gemma 3n E2B': 'Gemma 3n E2B',
+  'Gemma 3n E4B': 'Gemma 3n E4B',
+  'Compact multilingual and multimodal model; reserve extra memory for its runtime components.':
+    'Компактная мультиязычная мультимодальная модель; заложите дополнительную память для компонентов среды.',
+  'Higher-quality multilingual and multimodal assistance; use a 12 GB VRAM class or CPU / hybrid.':
+    'Более качественная мультиязычная мультимодальная модель; рекомендуется 12 ГБ видеопамяти или CPU / гибридный режим.',
   LOCAL: 'ЛОКАЛЬНО',
   LOADING: 'ЗАГРУЗКА',
   ERROR: 'ОШИБКА',
@@ -565,8 +585,8 @@ const russianMessages: Record<string, string> = {
   'Seconds to wait before releasing a heavy model after it is no longer active.':
     'Сколько секунд ждать перед выгрузкой тяжёлой модели после завершения её работы.',
   'Maximum LLM RAM': 'Максимум ОЗУ для LLM',
-  'Manual RAM limit for the language-model workflow.':
-    'Ручной лимит ОЗУ для работы с языковой моделью.',
+  'Reject generation when the estimated model use exceeds this share of system RAM; external runtimes control actual allocation.':
+    'Не запускать генерацию, если расчётное потребление модели превышает эту долю ОЗУ; фактическое выделение памяти контролирует среда запуска.',
   'Operation queue': 'Очередь операций',
   'Available RAM': 'Доступно ОЗУ',
   'GPU memory': 'Видеопамять',

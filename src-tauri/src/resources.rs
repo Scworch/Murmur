@@ -20,7 +20,9 @@ pub struct ResourceMetrics {
     pub cpu_percent: f32,
     pub gpu_percent: Option<f32>,
     pub ram_bytes: u64,
+    pub ram_total_bytes: u64,
     pub gpu_memory_bytes: Option<u64>,
+    pub gpu_memory_total_bytes: Option<u64>,
     pub process_count: usize,
     pub processes: Vec<ProcessResourceMetrics>,
     pub updated_at_unix_ms: u64,
@@ -84,10 +86,12 @@ fn monitor_resources(app: AppHandle, stop: Arc<AtomicBool>) {
     };
     let mut last_gpu_memory_at = std::time::Instant::now() - GPU_MEMORY_INTERVAL;
     let mut cached_gpu_memory: Option<HashMap<u32, u64>> = None;
+    let mut cached_gpu_total_memory: Option<u64> = None;
     let mut previous_children = HashSet::new();
 
     while !stop.load(Ordering::Acquire) {
         system.refresh_processes(ProcessesToUpdate::All, true);
+        system.refresh_memory();
         let process_tree = collect_process_tree(&system, root_pid);
         let pids: HashSet<u32> = process_tree
             .iter()
@@ -126,6 +130,13 @@ fn monitor_resources(app: AppHandle, stop: Arc<AtomicBool>) {
                     cached_gpu_memory = None;
                 }
             }
+            cached_gpu_total_memory = match gpu::total_memory_bytes() {
+                Ok(memory) => Some(memory),
+                Err(error) => {
+                    log::debug!("Total GPU memory is unavailable: {error}");
+                    None
+                }
+            };
             last_gpu_memory_at = std::time::Instant::now();
         }
 
@@ -178,7 +189,9 @@ fn monitor_resources(app: AppHandle, stop: Arc<AtomicBool>) {
             cpu_percent: cpu_percent.max(0.0),
             gpu_percent,
             ram_bytes,
+            ram_total_bytes: system.total_memory(),
             gpu_memory_bytes,
+            gpu_memory_total_bytes: cached_gpu_total_memory,
             process_count: process_tree.len(),
             processes,
             updated_at_unix_ms: SystemTime::now()
@@ -292,6 +305,7 @@ mod gpu {
         slice,
     };
     use windows::{
+        Win32::Graphics::Dxgi::{CreateDXGIFactory1, IDXGIFactory1},
         Win32::System::Performance::{
             PDH_CSTATUS_INVALID_DATA, PDH_CSTATUS_NEW_DATA, PDH_CSTATUS_VALID_DATA,
             PDH_FMT_COUNTERVALUE_ITEM_W, PDH_FMT_DOUBLE, PDH_HCOUNTER, PDH_HQUERY, PDH_MORE_DATA,
@@ -300,6 +314,28 @@ mod gpu {
         },
         core::w,
     };
+
+    pub fn total_memory_bytes() -> Result<u64, String> {
+        let factory: IDXGIFactory1 = unsafe { CreateDXGIFactory1() }
+            .map_err(|error| format!("Could not enumerate display adapters: {error}"))?;
+        let mut total_bytes = 0_u64;
+        let mut index = 0_u32;
+        loop {
+            let adapter = match unsafe { factory.EnumAdapters1(index) } {
+                Ok(adapter) => adapter,
+                Err(_) => break,
+            };
+            let description = unsafe { adapter.GetDesc1() }
+                .map_err(|error| format!("Could not read adapter memory: {error}"))?;
+            total_bytes = total_bytes.saturating_add(description.DedicatedVideoMemory as u64);
+            index = index.saturating_add(1);
+        }
+        if total_bytes == 0 {
+            Err("No dedicated GPU memory was reported by the display adapters.".to_string())
+        } else {
+            Ok(total_bytes)
+        }
+    }
 
     pub struct GpuEngineCounter {
         query: PDH_HQUERY,

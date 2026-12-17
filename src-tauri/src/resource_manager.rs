@@ -77,10 +77,7 @@ pub fn clear_operations() -> Result<(), String> {
 
 #[tauri::command]
 pub fn get_model_manager_status() -> Result<ModelManagerStatus, String> {
-    let mut system = sysinfo::System::new();
-    system.refresh_memory();
-    let ram_total_bytes = system.total_memory();
-    let ram_available_bytes = system.available_memory();
+    let (ram_total_bytes, ram_available_bytes) = system_memory_snapshot();
     let queue_length = operation_queue()
         .lock()
         .map_err(|_| "The model operation queue is unavailable.".to_string())?
@@ -109,6 +106,12 @@ pub fn get_model_manager_status() -> Result<ModelManagerStatus, String> {
         gpu_memory_used_bytes: gpu_memory_bytes,
         detail,
     })
+}
+
+pub fn system_memory_snapshot() -> (u64, u64) {
+    let mut system = sysinfo::System::new();
+    system.refresh_memory();
+    (system.total_memory(), system.available_memory())
 }
 
 #[tauri::command]

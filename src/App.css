@@ -523,6 +523,11 @@
   font-weight: 600;
 }
 
+.resource-status-value strong[data-tone="low"] { color: var(--accent); }
+.resource-status-value strong[data-tone="medium"] { color: var(--usage-yellow); }
+.resource-status-value strong[data-tone="high"] { color: var(--usage-orange); }
+.resource-status-value strong[data-tone="critical"] { color: var(--usage-red); }
+
 .resource-status-download {
   display: inline-flex;
   min-width: 150px;
@@ -1023,6 +1028,7 @@
 .sessions-table,
 .settings-surface {
   border: 1px solid var(--line);
+  border-radius: 9px;
   background: var(--surface);
 }
 
@@ -1045,6 +1051,8 @@
 
 .trace-header h2,
 .inspector-heading h2 {
+  min-width: 0;
+  flex: 1 1 auto;
   margin: 0;
   color: var(--text);
   font-size: 14px;
@@ -1507,13 +1515,18 @@
 
 .inspector-heading {
   min-height: 50px;
+  flex-wrap: wrap;
   padding: 13px 15px;
 }
 
 .runtime-label {
+  width: fit-content;
+  max-width: 100%;
+  flex: 0 0 auto;
   min-height: 22px;
   padding: 2px 6px;
   font-size: 9px;
+  white-space: nowrap;
 }
 
 .watch-list,
@@ -1786,6 +1799,23 @@
 
 .settings-control-input { min-width: 0; }
 
+.settings-percent-input {
+  display: inline-flex;
+  min-width: 108px;
+  align-items: center;
+  gap: 8px;
+}
+
+.settings-percent-input input {
+  width: 76px;
+}
+
+.settings-percent-input span {
+  color: var(--muted);
+  font-family: var(--font-mono);
+  font-size: 12px;
+}
+
 .settings-control-input input:not([type="checkbox"]):not([type="range"]),
 .settings-control-input textarea {
   min-width: 0;
@@ -1929,6 +1959,65 @@
 .llm-runtime-message.is-ready { color: var(--accent); }
 .llm-runtime-message.is-warning { color: var(--warning); }
 
+.llm-runtime-diagnostics {
+  display: grid;
+  gap: 7px;
+  margin-top: 6px;
+  color: var(--muted);
+  font-size: 10px;
+}
+
+.llm-runtime-diagnostics summary,
+.llm-detected-models > summary,
+.llm-detected-models > summary strong,
+.llm-detected-models > summary span {
+  cursor: pointer;
+}
+
+.llm-runtime-diagnostics code {
+  overflow-wrap: anywhere;
+  color: var(--muted);
+  font-family: var(--font-mono);
+}
+
+.llm-runtime-diagnostics small {
+  line-height: 1.5;
+}
+
+.llm-detected-models {
+  margin-top: 16px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: var(--surface);
+}
+
+.llm-detected-models > summary {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 13px 15px;
+  list-style-position: inside;
+}
+
+.llm-detected-models > summary strong {
+  color: var(--text);
+  font-size: 14px;
+}
+
+.llm-detected-models > summary span {
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.llm-detected-models[open] > summary {
+  border-bottom: 1px solid var(--line);
+}
+
+.llm-detected-models .llm-model-list {
+  padding: 0 14px;
+}
+
 .llm-status-dot {
   width: 7px;
   height: 7px;
@@ -1995,6 +2084,13 @@
 .llm-runtime-installed.is-missing {
   border-color: var(--line-strong);
   color: var(--muted);
+}
+
+.llm-runtime-start-hint {
+  display: block;
+  margin-top: 8px;
+  color: var(--muted);
+  font-size: 10px;
 }
 
 .llm-runtime-progress {
@@ -2576,6 +2672,27 @@
   .home-page .record-options { flex: 1 1 100%; flex-wrap: wrap; margin-left: 0; }
   .home-page .record-options label { min-width: 0; }
   .home-page .record-options select { min-width: 0; max-width: 100%; }
+  .home-page .record-meta { flex: 1 1 180px; }
+}
+
+@media (max-width: 1200px) {
+  .home-page .recording-controls { flex-wrap: wrap; }
+  .home-page .record-options {
+    flex: 1 1 100%;
+    flex-wrap: wrap;
+    margin-left: 0;
+  }
+  .home-page .record-options label {
+    flex: 1 1 200px;
+    min-width: 0;
+    white-space: nowrap;
+  }
+  .home-page .record-options label > span { flex: 0 0 auto; }
+  .home-page .record-options select {
+    flex: 1 1 110px;
+    min-width: 110px;
+    max-width: 100%;
+  }
   .home-page .record-meta { flex: 1 1 180px; }
 }
 

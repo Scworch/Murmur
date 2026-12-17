@@ -296,6 +296,20 @@ pub async fn install_llm_runtime(
     .map_err(|error| format!("The runtime installation worker failed: {error}"))?
 }
 
+#[tauri::command]
+pub async fn start_llm_runtime(
+    app: AppHandle,
+    provider: LlmProviderKind,
+    endpoint: String,
+    directories: Vec<String>,
+) -> Result<RuntimeInstallStatus, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        runtime_install::start_llm_runtime(app, provider, endpoint, directories)
+    })
+    .await
+    .map_err(|error| format!("The runtime startup worker failed: {error}"))?
+}
+
 pub(crate) fn validate_local_endpoint(endpoint: &str) -> Result<String, String> {
     provider::validate_local_endpoint(endpoint)
 }

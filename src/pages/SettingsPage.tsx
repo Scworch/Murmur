@@ -409,13 +409,15 @@ export function SettingsPage({
                   >
                     {asrStatus.state === 'downloading'
                       ? asrStatus.provider === 'qwen3'
-                        ? t('Preparing runtime and downloading…')
+                        ? asrStatus.totalBytes === null
+                          ? t('Preparing runtime…')
+                          : t('Downloading · {percent}%').replace('{percent}', String(downloadPercent))
                         : t('Downloading · {percent}%').replace('{percent}', String(downloadPercent))
                       : asrStatus.modelDownloaded
                         ? t('Model downloaded')
                         : t('Download model · {size}').replace('{size}', modelSizeLabel)}
                   </button>
-                  {asrStatus.state === 'downloading' && asrStatus.provider === 'whisper' ? (
+                  {asrStatus.state === 'downloading' && asrStatus.totalBytes !== null ? (
                     <progress
                       className="asr-download-progress"
                       max={asrStatus.totalBytes ?? 100}
@@ -598,17 +600,22 @@ export function SettingsPage({
             </AudioSettingRow>
             <AudioSettingRow
               label="Maximum LLM RAM"
-              detail="Manual RAM limit for the language-model workflow."
+              detail="Reject generation when the estimated model use exceeds this share of system RAM; external runtimes control actual allocation."
             >
-              <input
-                type="number"
-                min={25}
-                max={100}
-                value={settings.maxLlmRamPercent}
-                onChange={(event) => onSettingsChange({
-                  maxLlmRamPercent: Math.min(100, Math.max(25, Number(event.currentTarget.value) || 25)),
-                })}
-              />
+              <div className="settings-percent-input">
+                <input
+                  type="number"
+                  aria-label={t('Maximum LLM RAM')}
+                  min={25}
+                  max={100}
+                  step={1}
+                  value={settings.maxLlmRamPercent}
+                  onChange={(event) => onSettingsChange({
+                    maxLlmRamPercent: Math.min(100, Math.max(25, Number(event.currentTarget.value) || 25)),
+                  })}
+                />
+                <span aria-hidden="true">%</span>
+              </div>
             </AudioSettingRow>
           </div>
           {startupError ? <p className="inline-error" role="alert">{startupError}</p> : null}

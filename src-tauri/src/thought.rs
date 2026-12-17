@@ -1,4 +1,4 @@
-use crate::llm::{LlmGenerationOptions, LlmProviderKind};
+use crate::llm::{LlmGenerationOptions, LlmModel, LlmProviderKind};
 use crate::project_index::ProjectTerm;
 use reqwest::Client;
 use serde::{Deserialize, Serialize};
@@ -69,6 +69,7 @@ pub async fn process_thought(
     clarification_history: Option<Vec<String>>,
     sequential_model_loading: Option<bool>,
     model_unload_delay_seconds: Option<u32>,
+    max_llm_ram_percent: Option<u32>,
     options: LlmGenerationOptions,
 ) -> Result<ThoughtGenerationResult, String> {
     let input = input.trim();
@@ -120,6 +121,18 @@ pub async fn process_thought(
         remove_generation(active_generations, &cancellation_id)?;
         return Err("Thought generation was cancelled.".to_string());
     }
+    if let Err(error) = check_llm_memory_budget(
+        provider,
+        &endpoint,
+        &model,
+        options.context_length,
+        max_llm_ram_percent.unwrap_or(75),
+    )
+    .await
+    {
+        remove_generation(active_generations, &cancellation_id)?;
+        return Err(error);
+    }
     emit_progress(&app, &cancellation_id, "generating");
     if sequential_model_loading.unwrap_or(true) {
         unload_asr_for_llm(&app);
@@ -140,15 +153,66 @@ pub async fn process_thought(
             std::thread::sleep(Duration::from_secs(delay as u64));
         }
         unload_llm_after_thought(provider, &endpoint, &model);
-        crate::resource_manager::set_active_model(crate::resource_manager::ManagedModelKind::None)
-            .ok();
     }
+    crate::resource_manager::set_active_model(crate::resource_manager::ManagedModelKind::None).ok();
     remove_generation(active_generations, &cancellation_id)?;
     let result = generation.and_then(parse_generation_result);
     if result.is_ok() {
         emit_progress(&app, &cancellation_id, "complete");
     }
     result
+}
+
+async fn check_llm_memory_budget(
+    provider: LlmProviderKind,
+    endpoint: &str,
+    model: &str,
+    context_length: u32,
+    max_percent: u32,
+) -> Result<(), String> {
+    let endpoint = endpoint.to_string();
+    let model = model.to_string();
+    let max_percent = max_percent.clamp(25, 100);
+    let (ram_total, model_info) = tauri::async_runtime::spawn_blocking(move || {
+        let (ram_total, _) = crate::resource_manager::system_memory_snapshot();
+        let runtime = crate::llm::create_provider(provider, &endpoint)?;
+        let models = runtime.list_models()?;
+        let info = models.into_iter().find(|entry| entry.id == model);
+        Ok::<_, String>((ram_total, info))
+    })
+    .await
+    .map_err(|error| format!("Could not check the LLM memory budget: {error}"))??;
+
+    let Some(model_info) = model_info else {
+        return Ok(());
+    };
+    let Some(estimated_bytes) = estimate_model_memory_bytes(&model_info, context_length) else {
+        return Ok(());
+    };
+    let budget_bytes = ram_total.saturating_mul(max_percent as u64) / 100;
+    if estimated_bytes > budget_bytes {
+        return Err(format!(
+            "Estimated LLM memory use ({:.1} GiB) exceeds the configured limit of {max_percent}% of system RAM ({:.1} GiB). Choose a smaller model or increase the limit.",
+            estimated_bytes as f64 / 1_073_741_824.0,
+            budget_bytes as f64 / 1_073_741_824.0
+        ));
+    }
+    Ok(())
+}
+
+fn estimate_model_memory_bytes(model: &LlmModel, context_length: u32) -> Option<u64> {
+    let weights = model.size_bytes?;
+    let parameter_billions = model.parameter_size.as_deref().and_then(|size| {
+        size.split(|character: char| !character.is_ascii_digit() && character != '.')
+            .find_map(|part| part.parse::<f64>().ok())
+    });
+    let kv_cache_gib = parameter_billions
+        .map(|parameters| parameters * f64::from(context_length.max(2048)) / 1024.0 * 0.04)
+        .unwrap_or(0.75);
+    let overhead = 1.0_f64 * 1_073_741_824.0;
+    let estimate = weights as f64 + kv_cache_gib * 1_073_741_824.0 + overhead;
+    (estimate.is_finite() && estimate > 0.0 && estimate <= u64::MAX as f64)
+        .then_some(estimate as u64)
 }
 
 fn remove_generation(
@@ -794,6 +858,35 @@ fn parse_generation_result(response: String) -> Result<ThoughtGenerationResult, 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn llm_memory_estimate_accounts_for_weights_context_and_runtime_overhead() {
+        let model = LlmModel {
+            id: "qwen3:8b".to_string(),
+            name: "Qwen3 8B".to_string(),
+            provider: LlmProviderKind::Ollama,
+            source: "ollama".to_string(),
+            path: None,
+            size_bytes: Some(4 * 1_073_741_824),
+            format: None,
+            family: None,
+            parameter_size: Some("8B".to_string()),
+            quantization: None,
+            context_length: Some(8_192),
+            loaded: false,
+            lifecycle_managed: false,
+            compatible: true,
+            compatibility_detail: String::new(),
+            supports_chat: true,
+            supports_embeddings: false,
+        };
+
+        let minimum_context = estimate_model_memory_bytes(&model, 2_048).unwrap();
+        let larger_context = estimate_model_memory_bytes(&model, 8_192).unwrap();
+        assert!(larger_context > minimum_context);
+        assert!((5 * 1_073_741_824..6 * 1_073_741_824).contains(&minimum_context));
+        assert!((7 * 1_073_741_824..8 * 1_073_741_824).contains(&larger_context));
+    }
 
     #[test]
     fn parses_russian_english_and_mixed_generation_results() {
