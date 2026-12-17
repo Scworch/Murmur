@@ -24,6 +24,10 @@ export const DEFAULT_SETTINGS: AppSettings = {
   interfaceMode: 'Dark',
   modelDirectory: '',
   performanceMode: 'Balanced',
+  sequentialModelLoading: true,
+  simultaneousLoadingAllowed: false,
+  modelUnloadDelaySeconds: 3,
+  maxLlmRamPercent: 75,
   startMinimized: false,
   globalShortcut: 'Control+Shift+Space',
 }

@@ -9,6 +9,7 @@ import {
   getModelStorageStatus,
   getLlmRuntimeStatus,
   installLlmRuntime,
+  getModelManagerStatus,
   loadLlmModel,
   pullLlmModel,
   unloadLlmModel,
@@ -22,6 +23,7 @@ import type {
   LlmDownloadProgress,
   LlmModel,
   LlmProviderKind,
+  ModelManagerStatus,
   ModelStorageStatus,
 } from '../types'
 import { useTranslate } from '../i18n'
@@ -68,6 +70,7 @@ export function LlmSettingsSection({
   })
   const [runtimeInstallProgress, setRuntimeInstallProgress] = useState<RuntimeInstallProgress | null>(null)
   const [installingRuntime, setInstallingRuntime] = useState<LlmProviderKind | null>(null)
+  const [modelManagerStatus, setModelManagerStatus] = useState<ModelManagerStatus | null>(null)
   const [newSearchDirectory, setNewSearchDirectory] = useState('')
 
   const searchDirectories = useMemo(
@@ -123,6 +126,24 @@ export function LlmSettingsSection({
       active = false
     }
   }, [isDesktopApp, refreshRuntimeStatuses])
+
+  useEffect(() => {
+    if (!isDesktopApp) return
+    let active = true
+    const refresh = () => {
+      void getModelManagerStatus()
+        .then((status) => {
+          if (active) setModelManagerStatus(status)
+        })
+        .catch(() => undefined)
+    }
+    refresh()
+    const timer = window.setInterval(refresh, 3000)
+    return () => {
+      active = false
+      window.clearInterval(timer)
+    }
+  }, [isDesktopApp])
 
   useEffect(() => {
     if (!isDesktopApp) return
@@ -453,6 +474,23 @@ export function LlmSettingsSection({
               )
             })}
           </div>
+
+          {modelManagerStatus ? (
+            <div className="llm-model-manager-status" role="status">
+              <div>
+                <span>{t('Active model')}</span>
+                <strong>{t(modelManagerStatus.activeModel === 'none'
+                  ? 'No active model'
+                  : modelManagerStatus.activeModel === 'asr'
+                    ? 'ASR active'
+                    : 'LLM active')}</strong>
+              </div>
+              <div><span>{t('Operation queue')}</span><strong>{modelManagerStatus.queueLength}</strong></div>
+              <div><span>{t('Available RAM')}</span><strong>{bytesLabel(modelManagerStatus.ramAvailableBytes)}</strong></div>
+              <div><span>{t('GPU memory')}</span><strong>{modelManagerStatus.gpuMemoryDetected ? t('Detected') : t('Unavailable')}</strong></div>
+              <small>{t(modelManagerStatus.detail)}</small>
+            </div>
+          ) : null}
 
           <div className={`llm-runtime-message ${discovery?.runtimeAvailable ? 'is-ready' : 'is-warning'}`} role="status">
             <span className="llm-status-dot" aria-hidden="true" />

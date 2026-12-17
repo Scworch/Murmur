@@ -76,6 +76,10 @@ export interface AppSettings {
   interfaceMode: 'Dark' | 'Light'
   modelDirectory: string
   performanceMode: 'Balanced' | 'Efficiency' | 'Quality'
+  sequentialModelLoading: boolean
+  simultaneousLoadingAllowed: boolean
+  modelUnloadDelaySeconds: number
+  maxLlmRamPercent: number
   startMinimized: boolean
   globalShortcut: string
 }
@@ -151,6 +155,19 @@ export interface LlmGenerationOptions {
   temperature: number
   topP: number
   contextLength: number
+}
+
+export type ManagedModelKind = 'none' | 'asr' | 'llm'
+
+export interface ModelManagerStatus {
+  activeModel: ManagedModelKind
+  queueLength: number
+  ramTotalBytes: number
+  ramAvailableBytes: number
+  gpuMemoryDetected: boolean
+  gpuMemoryBytes: number | null
+  gpuMemoryUsedBytes: number | null
+  detail: string
 }
 
 export interface AudioStatus {

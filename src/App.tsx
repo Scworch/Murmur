@@ -16,6 +16,7 @@ import {
 } from './database/client'
 import { getBuildInfo, getRuntimeStatus } from './commands/runtime'
 import { configureRecordingHotkey } from './commands/audio'
+import { setModelManagerActive } from './commands/llm'
 import { DEFAULT_SETTINGS, settingsStore } from './configuration/settings'
 import { useAudioEngine } from './hooks/useAudioEngine'
 import { useAsr } from './hooks/useAsr'
@@ -121,6 +122,21 @@ function App() {
           vadSilenceDurationMs: Math.min(3000, Math.max(100, mergedSettings.vadSilenceDurationMs)),
           vadPreRollMs: Math.min(1000, Math.max(0, mergedSettings.vadPreRollMs)),
           vadPostRollMs: Math.min(1000, Math.max(0, mergedSettings.vadPostRollMs)),
+          performanceMode: ['Balanced', 'Efficiency', 'Quality'].includes(mergedSettings.performanceMode)
+            ? mergedSettings.performanceMode
+            : DEFAULT_SETTINGS.performanceMode,
+          sequentialModelLoading: typeof mergedSettings.sequentialModelLoading === 'boolean'
+            ? mergedSettings.sequentialModelLoading
+            : DEFAULT_SETTINGS.sequentialModelLoading,
+          simultaneousLoadingAllowed: typeof mergedSettings.simultaneousLoadingAllowed === 'boolean'
+            ? mergedSettings.simultaneousLoadingAllowed
+            : DEFAULT_SETTINGS.simultaneousLoadingAllowed,
+          modelUnloadDelaySeconds: Number.isFinite(mergedSettings.modelUnloadDelaySeconds)
+            ? Math.min(60, Math.max(0, mergedSettings.modelUnloadDelaySeconds))
+            : DEFAULT_SETTINGS.modelUnloadDelaySeconds,
+          maxLlmRamPercent: Number.isFinite(mergedSettings.maxLlmRamPercent)
+            ? Math.min(100, Math.max(25, mergedSettings.maxLlmRamPercent))
+            : DEFAULT_SETTINGS.maxLlmRamPercent,
         })
         setSettingsLoaded(true)
         setPreferencesStatus('ready')
@@ -177,6 +193,11 @@ function App() {
 
   const startRecording = useCallback(async () => {
     if (activeSessionId !== null) return
+    if (appSettings.sequentialModelLoading
+      && asr.status.modelDownloaded
+      && !asr.status.modelLoaded) {
+      await asr.load(appSettings.asrBackend)
+    }
     const title = `Recording ${new Date().toLocaleString(appSettings.interfaceLanguage === 'ru' ? 'ru-RU' : 'en-US')}`
     const sessionId = await createRecordingSession(
       title,
@@ -188,7 +209,13 @@ function App() {
     setActiveSessionId(sessionId)
     recordingStartedAt.current = Date.now()
     await audio.start()
-  }, [activeSessionId, appSettings, audio])
+    await setModelManagerActive('asr')
+  }, [
+    activeSessionId,
+    appSettings,
+    audio,
+    asr,
+  ])
 
   const stopRecording = useCallback(async () => {
     await audio.stop()
@@ -200,7 +227,15 @@ function App() {
       setActiveSessionId(null)
       recordingStartedAt.current = null
     }
-  }, [activeSessionId, audio])
+    if (appSettings.sequentialModelLoading) {
+      await setModelManagerActive('none')
+      window.setTimeout(() => {
+        if (asr.status.modelLoaded) {
+          void asr.unload().catch(() => undefined)
+        }
+      }, appSettings.modelUnloadDelaySeconds * 1000)
+    }
+  }, [activeSessionId, appSettings, audio, asr])
 
   return (
     <InterfaceLanguageProvider language={appSettings.interfaceLanguage}>

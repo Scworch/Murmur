@@ -68,6 +68,12 @@ When a model reports that a detail is ambiguous, the Thoughts page displays a sh
 
 Ready prompts can be converted into project tasks. Tasks store their title, description, prompt, status, source thought/session, project link, and change history. Tasks can be edited, moved, deleted, or linked to another related thought; thoughts are not merged automatically and project boundaries are always preserved.
 
+## Context and model resource management
+
+Thought prompts are assembled in seven levels: system instructions, project summary, relevant architecture, project terms, recent related tasks, the current thought, and clarification history. The pipeline removes duplicate lines and terms, compactly limits each level, reserves model output/system capacity, and reselects only relevant context before generation. It does not send the repository or all project history to the model.
+
+The Language models settings page provides automatic resource information and manual performance controls: efficiency/balanced/quality profile, sequential or optional simultaneous model loading, unload delay, and a manual LLM RAM limit. In sequential mode Murmur unloads ASR before LLM generation and unloads the LLM after the configured delay. ASR is loaded again for the next recording. This is a process-level safeguard, not a guarantee of compatibility: GPU/VRAM behavior varies by driver, provider, model, and quantization. No RTX 3070 8 GB or other hardware compatibility is claimed until it is measured in a dedicated hardware test.
+
 ## Projects and codebase index
 
 Projects can be created from the Projects page and optionally selected as the active project; recordings made while one is active are linked to it. Project history can be reassigned, and project metadata, glossary terms, and exclusions are kept separate. Repository indexes are created only when requested, under `.murmur/projects/<project-id>/index/`. The compact index contains a project summary, architecture summary, extracted terms, file hashes, and metadata rather than copies of source files. Git ignore rules, common generated folders, secret filenames, binary files, and per-project exclusion patterns are skipped. Updating compares file hashes and reuses cached per-file analysis where unchanged; full rebuild is explicit. Index generation does not create prompts or send repository contents to an LLM.

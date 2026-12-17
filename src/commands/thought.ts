@@ -43,6 +43,8 @@ export async function processThought(
     repositoryPath,
     recentTasks,
     clarificationHistory,
+    sequentialModelLoading: settings.sequentialModelLoading,
+    modelUnloadDelaySeconds: settings.modelUnloadDelaySeconds,
     options,
   })
 }

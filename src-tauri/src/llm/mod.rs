@@ -14,7 +14,7 @@ use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
 use tauri::{AppHandle, Emitter};
 
-fn create_provider(
+pub(crate) fn create_provider(
     provider: LlmProviderKind,
     endpoint: &str,
 ) -> Result<Box<dyn LlmProvider>, String> {

@@ -91,6 +91,21 @@ export async function installLlmRuntime(provider: LlmProviderKind): Promise<Runt
   return invoke<RuntimeInstallStatus>('install_llm_runtime', { provider })
 }
 
+export async function getModelManagerStatus(): Promise<import('../types').ModelManagerStatus> {
+  assertDesktopApp()
+  return invoke<import('../types').ModelManagerStatus>('get_model_manager_status')
+}
+
+export async function clearModelOperationQueue(): Promise<void> {
+  assertDesktopApp()
+  await invoke('clear_model_operation_queue')
+}
+
+export async function setModelManagerActive(activeModel: import('../types').ManagedModelKind): Promise<void> {
+  assertDesktopApp()
+  await invoke('set_model_manager_active', { activeModel })
+}
+
 export async function chooseModelDirectory(): Promise<string | null> {
   assertDesktopApp()
   const selected = await open({

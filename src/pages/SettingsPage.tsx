@@ -486,10 +486,73 @@ export function SettingsPage({
                 <option value="ru">{t('Русский')}</option>
               </select>
             </AudioSettingRow>
+            <AudioSettingRow
+              label="Performance mode"
+              detail="Automatic recommendations balance VRAM, RAM, GPU load, and model context."
+            >
+              <select
+                aria-label={t('Performance mode')}
+                value={settings.performanceMode}
+                onChange={(event) => onSettingsChange({
+                  performanceMode: event.currentTarget.value as AppSettings['performanceMode'],
+                })}
+              >
+                <option value="Efficiency">{t('Efficiency')}</option>
+                <option value="Balanced">{t('Balanced')}</option>
+                <option value="Quality">{t('Quality')}</option>
+              </select>
+            </AudioSettingRow>
+            <AudioSettingRow
+              label="Sequential model loading"
+              detail="Unload ASR before LLM generation to avoid two heavy models sharing VRAM."
+            >
+              <input
+                type="checkbox"
+                checked={settings.sequentialModelLoading}
+                onChange={(event) => onSettingsChange({ sequentialModelLoading: event.currentTarget.checked })}
+              />
+            </AudioSettingRow>
+            <AudioSettingRow
+              label="Allow simultaneous loading"
+              detail="Keep ASR and LLM resident only when the system has enough detected memory."
+            >
+              <input
+                type="checkbox"
+                checked={settings.simultaneousLoadingAllowed}
+                onChange={(event) => onSettingsChange({ simultaneousLoadingAllowed: event.currentTarget.checked })}
+              />
+            </AudioSettingRow>
+            <AudioSettingRow
+              label="Unload delay"
+              detail="Seconds to wait before releasing a heavy model after it is no longer active."
+            >
+              <input
+                type="number"
+                min={0}
+                max={60}
+                value={settings.modelUnloadDelaySeconds}
+                onChange={(event) => onSettingsChange({
+                  modelUnloadDelaySeconds: Math.min(60, Math.max(0, Number(event.currentTarget.value) || 0)),
+                })}
+              />
+            </AudioSettingRow>
+            <AudioSettingRow
+              label="Maximum LLM RAM"
+              detail="Manual RAM limit for the language-model workflow."
+            >
+              <input
+                type="number"
+                min={25}
+                max={100}
+                value={settings.maxLlmRamPercent}
+                onChange={(event) => onSettingsChange({
+                  maxLlmRamPercent: Math.min(100, Math.max(25, Number(event.currentTarget.value) || 25)),
+                })}
+              />
+            </AudioSettingRow>
           </div>
           <dl className="settings-list">
             <SettingRow label="Interface" value="Dark" detail="The dark interface is the only supported theme." />
-            <SettingRow label="Performance mode" value="Default" detail="Performance profiles are not implemented." />
             <SettingRow
               label="Start minimized"
               value="Unavailable in this build"
