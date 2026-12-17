@@ -7,8 +7,6 @@ use tauri::Manager;
 
 mod asr;
 mod audio;
-mod llm;
-mod project_index;
 #[cfg(windows)]
 mod resources;
 
@@ -227,8 +225,7 @@ pub fn run() {
                   ON transcript_segments(session_id);
               "#,
                         kind: tauri_plugin_sql::MigrationKind::Up,
-                    },
-                    tauri_plugin_sql::Migration {
+                    }, tauri_plugin_sql::Migration {
                         version: 2,
                         description: "add recording metadata and transcript corrections",
                         sql: r#"
@@ -243,78 +240,6 @@ pub fn run() {
                 ALTER TABLE transcript_segments ADD COLUMN updated_at TEXT NOT NULL DEFAULT (datetime('now'));
                 CREATE INDEX IF NOT EXISTS idx_transcript_segments_segment
                   ON transcript_segments(session_id, segment_id);
-              "#,
-                        kind: tauri_plugin_sql::MigrationKind::Up,
-                    },
-                    tauri_plugin_sql::Migration {
-                        version: 3,
-                        description: "add projects and thought to prompt workspace",
-                        sql: r#"
-                CREATE TABLE IF NOT EXISTS projects (
-                  id INTEGER PRIMARY KEY AUTOINCREMENT,
-                  name TEXT NOT NULL,
-                  description TEXT NOT NULL DEFAULT '',
-                  root_path TEXT,
-                  active INTEGER NOT NULL DEFAULT 0,
-                  index_status TEXT NOT NULL DEFAULT 'not_created',
-                  index_updated_at TEXT,
-                  created_at TEXT NOT NULL DEFAULT (datetime('now')),
-                  updated_at TEXT NOT NULL DEFAULT (datetime('now'))
-                );
-                CREATE TABLE IF NOT EXISTS thoughts (
-                  id INTEGER PRIMARY KEY AUTOINCREMENT,
-                  project_id INTEGER,
-                  session_id INTEGER,
-                  original_transcript TEXT NOT NULL,
-                  cleaned_thought TEXT,
-                  generated_prompt TEXT,
-                  status TEXT NOT NULL DEFAULT 'draft',
-                  llm_provider TEXT,
-                  llm_model TEXT,
-                  ambiguity_json TEXT,
-                  clarification_history TEXT,
-                  user_corrections TEXT,
-                  created_at TEXT NOT NULL DEFAULT (datetime('now')),
-                  updated_at TEXT NOT NULL DEFAULT (datetime('now')),
-                  FOREIGN KEY (project_id) REFERENCES projects(id) ON DELETE SET NULL,
-                  FOREIGN KEY (session_id) REFERENCES sessions(id) ON DELETE SET NULL
-                );
-                CREATE INDEX IF NOT EXISTS idx_thoughts_project ON thoughts(project_id, created_at);
-                CREATE INDEX IF NOT EXISTS idx_thoughts_status ON thoughts(status);
-              "#,
-                        kind: tauri_plugin_sql::MigrationKind::Up,
-                    },
-                    tauri_plugin_sql::Migration {
-                        version: 4,
-                        description: "add project semantic index metadata and model directories",
-                        sql: r#"
-                CREATE TABLE IF NOT EXISTS project_terms (
-                  id INTEGER PRIMARY KEY AUTOINCREMENT,
-                  project_id INTEGER NOT NULL,
-                  term TEXT NOT NULL,
-                  kind TEXT NOT NULL DEFAULT 'term',
-                  enabled INTEGER NOT NULL DEFAULT 1,
-                  created_at TEXT NOT NULL DEFAULT (datetime('now')),
-                  updated_at TEXT NOT NULL DEFAULT (datetime('now')),
-                  UNIQUE(project_id, term),
-                  FOREIGN KEY (project_id) REFERENCES projects(id) ON DELETE CASCADE
-                );
-                CREATE TABLE IF NOT EXISTS project_index_files (
-                  id INTEGER PRIMARY KEY AUTOINCREMENT,
-                  project_id INTEGER NOT NULL,
-                  relative_path TEXT NOT NULL,
-                  file_hash TEXT,
-                  language TEXT,
-                  updated_at TEXT NOT NULL DEFAULT (datetime('now')),
-                  UNIQUE(project_id, relative_path),
-                  FOREIGN KEY (project_id) REFERENCES projects(id) ON DELETE CASCADE
-                );
-                CREATE TABLE IF NOT EXISTS llm_model_directories (
-                  id INTEGER PRIMARY KEY AUTOINCREMENT,
-                  path TEXT NOT NULL UNIQUE,
-                  enabled INTEGER NOT NULL DEFAULT 1,
-                  created_at TEXT NOT NULL DEFAULT (datetime('now'))
-                );
               "#,
                         kind: tauri_plugin_sql::MigrationKind::Up,
                     }],
@@ -375,11 +300,6 @@ pub fn run() {
             get_build_info,
             get_runtime_status,
             configure_recording_hotkey,
-            llm::get_llm_status,
-            llm::list_llm_models,
-            llm::generate_thought_prompt,
-            project_index::scan_project_index,
-            project_index::scan_gguf_models,
             asr::get_asr_status,
             asr::get_asr_capabilities,
             asr::select_asr_provider,

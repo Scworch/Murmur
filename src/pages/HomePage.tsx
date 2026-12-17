@@ -1,8 +1,4 @@
-import { useEffect, useState } from 'react'
 import { Icon } from '../components/Icon'
-import { generateThoughtPrompt } from '../commands/llm'
-import { createProject, listProjects, saveThought, selectProject, type ProjectRecord } from '../database/client'
-import { scanProjectIndex } from '../commands/projectIndex'
 import { StatusChip, type StatusTone } from '../components/StatusChip'
 import { useInterfaceLanguage, useTranslate } from '../i18n'
 import type {
@@ -16,7 +12,6 @@ import type {
   LoadStatus,
   RuntimeStatus,
   TranscriptUpdate,
-  ProjectIndexResult,
 } from '../types'
 
 interface HomePageProps {
@@ -41,11 +36,6 @@ interface HomePageProps {
   asrProvider: AsrProviderKind
   onRecordingModeChange: (mode: AppSettings['recordingMode']) => void
   onAsrProviderChange: (provider: AsrProviderKind) => void
-  llmProvider: AppSettings['llmProvider']
-  llmBaseUrl: string
-  llmModel: string
-  llmTemperature: number
-  llmMaxContextTokens: number
 }
 
 function capabilityDetail(
@@ -143,30 +133,9 @@ export function HomePage({
   asrProvider,
   onRecordingModeChange,
   onAsrProviderChange,
-  llmProvider,
-  llmBaseUrl,
-  llmModel,
-  llmTemperature,
-  llmMaxContextTokens,
 }: HomePageProps) {
   const t = useTranslate()
   const language = useInterfaceLanguage()
-  const [projects, setProjects] = useState<ProjectRecord[]>([])
-  const [selectedProjectId, setSelectedProjectId] = useState<number | null>(null)
-  const [thoughtText, setThoughtText] = useState('')
-  const [promptResult, setPromptResult] = useState<Awaited<ReturnType<typeof generateThoughtPrompt>> | null>(null)
-  const [processing, setProcessing] = useState(false)
-  const [promptError, setPromptError] = useState<string | null>(null)
-  const [projectIndex, setProjectIndex] = useState<ProjectIndexResult | null>(null)
-  const [indexing, setIndexing] = useState(false)
-
-  useEffect(() => {
-    if (!isDesktopApp) return
-    void listProjects().then((items) => {
-      setProjects(items)
-      setSelectedProjectId(items.find((item) => item.active === 1)?.id ?? null)
-    }).catch(() => undefined)
-  }, [isDesktopApp])
   const capturing = audioStatus.state === 'capturing'
   const microphoneDetail = capturing
     ? `${audioStatus.deviceName ?? t('Microphone')} · ${audioStatus.inputSampleRate ?? 0} Hz`
@@ -291,181 +260,6 @@ export function HomePage({
                 ))}
               </ol>
             )}
-          </section>
-
-          <section
-            className="thought-workspace"
-            data-debug-name="Page / Home / Thought-to-prompt workspace"
-            aria-labelledby="thought-workspace-title"
-          >
-            <header className="thought-workspace-heading">
-              <h3 id="thought-workspace-title">{t('Thought to prompt')}</h3>
-              <div className="thought-project-controls">
-                <select
-                  aria-label={t('Active project')}
-                  value={selectedProjectId ?? ''}
-                  onChange={(event) => {
-                    const id = Number(event.currentTarget.value)
-                    setSelectedProjectId(Number.isFinite(id) && id > 0 ? id : null)
-                    if (Number.isFinite(id) && id > 0) void selectProject(id)
-                  }}
-                >
-                  <option value="">{t('No project')}</option>
-                  {projects.map((project) => (
-                    <option value={project.id} key={project.id}>{project.name}</option>
-                  ))}
-                </select>
-                <button
-                  type="button"
-                  onClick={() => {
-                    const name = window.prompt(t('Project name'))?.trim()
-                    if (!name) return
-                    const rootPath = window.prompt(t('Project root directory'))?.trim() || null
-                    void createProject(name, rootPath).then((id) => {
-                      setSelectedProjectId(id)
-                      void listProjects().then(setProjects)
-                    })
-                  }}
-                >
-                  {t('New project')}
-                </button>
-                {selectedProjectId ? (
-                  <button
-                    type="button"
-                    disabled={indexing}
-                    onClick={() => {
-                      const project = projects.find((item) => item.id === selectedProjectId)
-                      if (!project?.root_path) {
-                        window.prompt(t('Project root directory'))
-                        return
-                      }
-                      setIndexing(true)
-                      void scanProjectIndex(project.root_path)
-                        .then(setProjectIndex)
-                        .catch((reason: unknown) => setPromptError(reason instanceof Error ? reason.message : String(reason)))
-                        .finally(() => setIndexing(false))
-                    }}
-                  >
-                    {indexing ? t('Indexing…') : t('Index project')}
-                  </button>
-                ) : null}
-              </div>
-            </header>
-            {projectIndex ? (
-              <div className="project-index-summary" data-debug-name="Page / Home / Project index summary">
-                <strong>{projectIndex.languages.join(', ') || t('No languages detected')}</strong>
-                <span>{projectIndex.scannedFiles} {t('files')} · {projectIndex.terms.slice(0, 12).join(', ')}</span>
-              </div>
-            ) : null}
-            <div className="thought-workspace-grid">
-              <label>
-                <span>{t('Original transcript')}</span>
-                <textarea
-                  value={thoughtText}
-                  onChange={(event) => setThoughtText(event.currentTarget.value)}
-                  placeholder={t('Type or paste a transcript')}
-                />
-              </label>
-              <label>
-                <span>{t('Cleaned thought')}</span>
-                <textarea
-                  value={promptResult?.cleanedThought ?? ''}
-                  readOnly
-                  placeholder={t('Generated locally')}
-                />
-              </label>
-              <label>
-                <span>{t('Generated prompt')}</span>
-                <textarea
-                  value={promptResult?.generatedPrompt ?? ''}
-                  onChange={(event) => setPromptResult((current) => current
-                    ? { ...current, generatedPrompt: event.currentTarget.value }
-                    : current)}
-                  placeholder={t('Prompt will appear here')}
-                />
-              </label>
-            </div>
-            {promptError ? <p className="inline-error" role="alert">{promptError}</p> : null}
-            {promptResult?.clarificationQuestions.length ? (
-              <div className="clarification-list">
-                {promptResult.clarificationQuestions.map((question, index) => (
-                  <div key={`${question.question}-${index}`}>
-                    <strong>{t(question.uncertainty)}</strong>
-                    <p>{t(question.question)}</p>
-                    {question.options.map((option) => (
-                      <button
-                        type="button"
-                        key={option}
-                        onClick={() => setThoughtText((current) =>
-                          `${current}\n${question.question} ${option}`.trim())}
-                      >
-                        {option}
-                      </button>
-                    ))}
-                    {question.allowCustom ? (
-                      <input
-                        aria-label={t('Custom answer')}
-                        placeholder={t('Custom answer')}
-                        onBlur={(event) => {
-                          const answer = event.currentTarget.value.trim()
-                          if (answer) setThoughtText((current) =>
-                            `${current}\n${question.question} ${answer}`.trim())
-                        }}
-                      />
-                    ) : null}
-                  </div>
-                ))}
-              </div>
-            ) : null}
-            <div className="thought-actions">
-              <button
-                type="button"
-                disabled={processing || !llmModel || !thoughtText.trim()}
-                onClick={() => {
-                  setProcessing(true)
-                  setPromptError(null)
-                  void generateThoughtPrompt({
-                    provider: llmProvider,
-                    baseUrl: llmBaseUrl,
-                    model: llmModel,
-                    transcript: thoughtText,
-                    temperature: llmTemperature,
-                    maxContextTokens: llmMaxContextTokens,
-                  }).then((result) => {
-                    setPromptResult(result)
-                    return saveThought(
-                      selectedProjectId,
-                      null,
-                      result.originalTranscript,
-                      result.cleanedThought,
-                      result.generatedPrompt,
-                      llmProvider,
-                      llmModel,
-                      '',
-                    )
-                  }).catch((reason: unknown) => {
-                    setPromptError(reason instanceof Error ? reason.message : String(reason))
-                  }).finally(() => setProcessing(false))
-                }}
-              >
-                {processing ? t('Processing…') : t('Generate prompt')}
-              </button>
-              {promptResult?.generatedPrompt ? (
-                <button
-                  type="button"
-                  onClick={() => void navigator.clipboard.writeText(promptResult.generatedPrompt)}
-                >
-                  {t('Copy prompt')}
-                </button>
-              ) : null}
-              <button
-                type="button"
-                onClick={() => setThoughtText(transcripts.map((item) => item.text).filter(Boolean).join('\n'))}
-                disabled={transcripts.length === 0}
-              >
-                {t('Use transcript')}
-              </button>
-            </div>
           </section>
 
           {audioError ? <p className="inline-error audio-inline-error" role="alert">{t(audioError)}</p> : null}

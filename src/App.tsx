@@ -89,17 +89,6 @@ function App() {
             ? 'Push to talk'
             : 'Always Listening',
           pushToTalkToggle: mergedSettings.pushToTalkToggle === true,
-          llmProvider: ['ollama', 'llamaCpp', 'strata'].includes(mergedSettings.llmProvider)
-            ? mergedSettings.llmProvider
-            : DEFAULT_SETTINGS.llmProvider,
-          llmBaseUrl: mergedSettings.llmBaseUrl || DEFAULT_SETTINGS.llmBaseUrl,
-          llmModel: mergedSettings.llmModel || '',
-          llmTemperature: Number.isFinite(mergedSettings.llmTemperature)
-            ? Math.min(1, Math.max(0, mergedSettings.llmTemperature))
-            : DEFAULT_SETTINGS.llmTemperature,
-          llmMaxContextTokens: Number.isFinite(mergedSettings.llmMaxContextTokens)
-            ? Math.min(32768, Math.max(512, mergedSettings.llmMaxContextTokens))
-            : DEFAULT_SETTINGS.llmMaxContextTokens,
           asrBackend: ['auto', 'cuda', 'cpu'].includes(mergedSettings.asrBackend)
             ? mergedSettings.asrBackend
             : DEFAULT_SETTINGS.asrBackend,
@@ -242,11 +231,6 @@ function App() {
                     .then(() => updateSettings({ asrProvider: provider }))
                     .catch(() => undefined)
                 }}
-                llmProvider={appSettings.llmProvider}
-                llmBaseUrl={appSettings.llmBaseUrl}
-                llmModel={appSettings.llmModel}
-                llmTemperature={appSettings.llmTemperature}
-                llmMaxContextTokens={appSettings.llmMaxContextTokens}
                 onStartCapture={startRecording}
                 onStopCapture={stopRecording}
               />

@@ -62,11 +62,6 @@ export interface AppSettings {
   vadPostRollMs: number
   recordingMode: 'Always Listening' | 'Push to talk'
   pushToTalkToggle: boolean
-  llmProvider: LlmProviderKind
-  llmBaseUrl: string
-  llmModel: string
-  llmTemperature: number
-  llmMaxContextTokens: number
   asrProvider: AsrProviderKind
   asrBackend: AsrBackend
   interfaceMode: 'Dark' | 'Light'
@@ -173,59 +168,4 @@ export interface SessionTranscriptSegment {
   language: string | null
   is_final: number
   created_at: string
-}
-
-export type LlmProviderKind = 'ollama' | 'llamaCpp' | 'strata'
-
-export interface LlmModelInfo {
-  id: string
-  name: string
-  provider: LlmProviderKind
-  sizeBytes: number | null
-  parameterCount: string | null
-  quantization: string | null
-  contextLength: number | null
-}
-
-export interface LlmStatus {
-  provider: LlmProviderKind
-  available: boolean
-  baseUrl: string
-  detail: string
-  loadedModel: string | null
-}
-
-export interface ClarificationQuestion {
-  uncertainty: string
-  question: string
-  options: string[]
-  allowCustom: boolean
-}
-
-export interface ThoughtPromptResult {
-  originalTranscript: string
-  cleanedThought: string
-  generatedPrompt: string
-  clarificationQuestions: ClarificationQuestion[]
-}
-
-export interface ProjectIndexResult {
-  projectRoot: string
-  status: string
-  scannedFiles: number
-  excludedEntries: number
-  languages: string[]
-  terms: string[]
-  projectSummary: string
-  architectureSummary: string
-  indexUpdatedAt: string
-}
-
-export interface LocalGgufModel {
-  id: string
-  path: string
-  name: string
-  sizeBytes: number
-  quantization: string | null
-  provider: 'llama.cpp'
 }
