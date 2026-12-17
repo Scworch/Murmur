@@ -163,13 +163,17 @@ Containers are square or essentially square: trace, inspector, settings, status,
 
 ### Navigation
 - **Style:** 216px sidebar by default, 62px icon rail at 680px; the desktop wordmark is text-only, centered, and hidden in the compact rail.
-- **Wordmark:** Caveat at 58px uses most of the available sidebar width; no separate logo symbol.
+- **Wordmark:** Caveat at 58px uses most of the available sidebar width; it is text-only and cannot be selected or copied.
 - **Items:** 42px desktop height, 44px mobile height, 20px icon column, 11px horizontal padding, 11px icon-to-label gap.
 - **Icons:** Lucide outline icons use a consistent 1.7px stroke, at 19px in navigation and 20px for recording.
 - **Default:** Transparent surface, muted text.
 - **Hover:** Steel border, surface fill, foreground text.
 - **Active:** Stronger steel border, active surface fill, foreground text, mint icon.
 - **Footer:** Runtime indicator is pinned bottom with a 1px top divider and a small state dot.
+
+### Application and Tray Icons
+- **App icon:** Lowercase Caveat 600 `m` in canvas color (`#0d1117`) on the mint selection color (`#59d8a5`), framed by a Samsung-style squircle.
+- **Tray icon:** The same lowercase `m` and colors on a square background for legibility at tray sizes.
 
 ### Status Chips
 - **Style:** 190px minimum width, 1px line border, surface background, 9px 11px padding, square corners.

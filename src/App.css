@@ -53,6 +53,7 @@
   line-height: 1;
   text-align: center;
   white-space: nowrap;
+  user-select: none;
 }
 
 .sidebar-nav {

@@ -122,7 +122,10 @@ pub fn run() {
       let show = MenuItem::with_id(app, "show", "Open Murmur", true, None::<&str>)?;
       let quit = MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?;
       let menu = Menu::with_items(app, &[&show, &quit])?;
+      let tray_icon =
+        tauri::image::Image::from_bytes(include_bytes!("../icons/tray-icon.png"))?;
       TrayIconBuilder::new()
+        .icon(tray_icon)
         .menu(&menu)
         .on_menu_event(|app, event| match event.id.as_ref() {
           "show" => {
