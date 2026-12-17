@@ -1,8 +1,9 @@
 mod provider;
+mod qwen;
 mod service;
 mod whisper;
 
-pub use provider::{AsrBackend, AsrCapabilities, AsrStatus};
+pub use provider::{AsrBackend, AsrCapabilities, AsrProviderKind, AsrStatus};
 pub use service::AsrService;
 
 use tauri::State;
@@ -15,6 +16,14 @@ pub fn get_asr_status(asr: State<'_, AsrService>) -> Result<AsrStatus, String> {
 #[tauri::command]
 pub fn get_asr_capabilities(asr: State<'_, AsrService>) -> AsrCapabilities {
     asr.capabilities()
+}
+
+#[tauri::command]
+pub fn select_asr_provider(
+    asr: State<'_, AsrService>,
+    provider: AsrProviderKind,
+) -> Result<AsrStatus, String> {
+    asr.select_provider(provider)
 }
 
 #[tauri::command]

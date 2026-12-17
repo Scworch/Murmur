@@ -5,23 +5,26 @@ import {
   getAsrCapabilities,
   getAsrStatus,
   loadAsrModel,
+  selectAsrProvider,
   unloadAsrModel,
 } from '../commands/asr'
 import type {
   AsrBackend,
   AsrCapabilities,
+  AsrProviderKind,
   AsrStatus,
   LoadStatus,
   TranscriptUpdate,
 } from '../types'
 
 const INITIAL_STATUS: AsrStatus = {
+  provider: 'whisper',
   state: 'idle',
   modelPath: '',
   modelDownloaded: false,
   modelLoaded: false,
   backend: null,
-  detail: 'Whisper model status unavailable.',
+  detail: 'ASR model status unavailable.',
   downloadedBytes: 0,
   totalBytes: null,
   error: null,
@@ -70,7 +73,7 @@ export function useAsr(isDesktopApp: boolean) {
       })
       .catch((reason: unknown) => {
         if (active) {
-          setError(reason instanceof Error ? reason.message : 'Could not subscribe to Whisper events.')
+          setError(reason instanceof Error ? reason.message : 'Could not subscribe to ASR events.')
         }
       })
 
@@ -84,7 +87,7 @@ export function useAsr(isDesktopApp: boolean) {
       })
       .catch((reason: unknown) => {
         if (!active) return
-        const message = reason instanceof Error ? reason.message : 'Could not read Whisper runtime status.'
+        const message = reason instanceof Error ? reason.message : 'Could not read ASR runtime status.'
         setStatusState('error')
         setCapabilitiesState('error')
         setError(message)
@@ -119,6 +122,18 @@ export function useAsr(isDesktopApp: boolean) {
     }
   }, [])
 
+  const selectProvider = useCallback(async (provider: AsrProviderKind) => {
+    setError(null)
+    try {
+      setStatus(await selectAsrProvider(provider))
+      setCapabilities(await getAsrCapabilities())
+    } catch (reason) {
+      const message = reason instanceof Error ? reason.message : String(reason)
+      setError(message)
+      throw reason
+    }
+  }, [])
+
   const unload = useCallback(async () => {
     setError(null)
     try {
@@ -139,6 +154,7 @@ export function useAsr(isDesktopApp: boolean) {
     error,
     download,
     load,
+    selectProvider,
     unload,
   }
 }

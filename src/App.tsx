@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { isTauri } from '@tauri-apps/api/core'
 import './App.css'
 import { Sidebar } from './components/Sidebar'
@@ -21,6 +21,7 @@ function App() {
   const [isDesktopApp] = useState(() => isTauri())
   const [appSettings, setAppSettings] = useState(DEFAULT_SETTINGS)
   const [settingsLoaded, setSettingsLoaded] = useState(false)
+  const initialAsrProviderSelected = useRef(false)
   const [databaseStatus, setDatabaseStatus] = useState<LoadStatus>(isDesktopApp ? 'loading' : 'unavailable')
   const [databaseError, setDatabaseError] = useState<string | null>(null)
   const [preferencesStatus, setPreferencesStatus] = useState<LoadStatus>(isDesktopApp ? 'loading' : 'unavailable')
@@ -35,6 +36,7 @@ function App() {
   const asr = useAsr(isDesktopApp)
   const resourceMetrics = useResourceMetrics(isDesktopApp)
   const elementPicker = useElementPicker(page, appSettings.interfaceLanguage)
+  const selectAsrProvider = asr.selectProvider
 
   const updateSettings = useCallback((updates: Partial<typeof DEFAULT_SETTINGS>) => {
     setAppSettings((current) => ({ ...current, ...updates }))
@@ -75,6 +77,7 @@ function App() {
           ...mergedSettings,
           interfaceLanguage: mergedSettings.interfaceLanguage === 'ru' ? 'ru' : 'en',
           microphone: mergedSettings.microphone || 'default',
+          asrProvider: mergedSettings.asrProvider === 'qwen3' ? 'qwen3' : 'whisper',
           asrBackend: ['auto', 'cuda', 'cpu'].includes(mergedSettings.asrBackend)
             ? mergedSettings.asrBackend
             : DEFAULT_SETTINGS.asrBackend,
@@ -110,6 +113,12 @@ function App() {
       active = false
     }
   }, [isDesktopApp])
+
+  useEffect(() => {
+    if (!isDesktopApp || !settingsLoaded || initialAsrProviderSelected.current) return
+    initialAsrProviderSelected.current = true
+    void selectAsrProvider(appSettings.asrProvider).catch(() => undefined)
+  }, [appSettings.asrProvider, isDesktopApp, selectAsrProvider, settingsLoaded])
 
   useEffect(() => {
     if (!isDesktopApp || !settingsLoaded) return
@@ -203,6 +212,11 @@ function App() {
                 onDownloadAsrModel={asr.download}
                 onLoadAsrModel={asr.load}
                 onUnloadAsrModel={asr.unload}
+                onSelectAsrProvider={(provider) => {
+                  void asr.selectProvider(provider)
+                    .then(() => updateSettings({ asrProvider: provider }))
+                    .catch(() => undefined)
+                }}
               />
             ) : null}
           </section>

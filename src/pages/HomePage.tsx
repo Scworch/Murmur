@@ -143,7 +143,8 @@ export function HomePage({
           : isDesktopApp
             ? t('No input devices found')
             : t('Desktop app required')
-  const asrDetail = asrStatusState === 'loading' ? t('Checking Whisper runtime') : t(asrStatus.detail)
+  const asrDetail = asrStatusState === 'loading' ? t('Checking local ASR runtime') : t(asrStatus.detail)
+  const asrLabel = asrStatus.provider === 'qwen3' ? 'Qwen3-ASR' : 'Whisper ASR'
   const databaseTone = loadTone(databaseStatus)
   const micTone = audioTone(audioStatus, audioDeviceStatus)
   const asrTone: StatusTone = asrStatusState === 'loading'
@@ -196,7 +197,7 @@ export function HomePage({
               tone={databaseTone}
             />
             <PipelineStep
-              label="Whisper ASR"
+              label={asrLabel}
               value={asrDetail}
               tone={asrTone}
             />
@@ -227,9 +228,9 @@ export function HomePage({
                   <p>
                     {asrStatus.modelLoaded
                       ? capturing
-                        ? t('Speak into the selected microphone. Whisper will show preliminary text while it processes each speech segment.')
+                        ? t('Speak into the selected microphone. The active ASR provider processes each speech segment locally.')
                         : t('Start microphone capture to create a local transcript.')
-                      : t('Download and load Whisper from Settings to enable local transcription.')}
+                      : t('Download and load the selected ASR model from Settings to enable local transcription.')}
                   </p>
                 </div>
               </div>

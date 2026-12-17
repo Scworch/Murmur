@@ -2,6 +2,7 @@ import type { ReactNode } from 'react'
 import type {
   AppSettings,
   AsrCapabilities,
+  AsrProviderKind,
   AsrStatus,
   AudioDevice,
   AudioStatus,
@@ -37,6 +38,7 @@ interface SettingsPageProps {
   onDownloadAsrModel: () => Promise<void>
   onLoadAsrModel: (backend: AppSettings['asrBackend']) => Promise<void>
   onUnloadAsrModel: () => Promise<void>
+  onSelectAsrProvider: (provider: AsrProviderKind) => void
 }
 
 function statusDetail(
@@ -145,6 +147,7 @@ export function SettingsPage({
   onDownloadAsrModel,
   onLoadAsrModel,
   onUnloadAsrModel,
+  onSelectAsrProvider,
 }: SettingsPageProps) {
   const t = useTranslate()
   const capturing = audioStatus.state === 'capturing'
@@ -157,7 +160,7 @@ export function SettingsPage({
     : 0
   const modelSize = asrCapabilities
     ? `${(asrCapabilities.modelSizeBytes / 1_073_741_824).toFixed(2)} GiB`
-    : '1.51 GiB'
+    : asrStatus.provider === 'qwen3' ? '4.37 GiB' : '1.51 GiB'
   const modelSizeLabel = t('about {size}').replace('{size}', modelSize)
 
   return (
@@ -308,22 +311,34 @@ export function SettingsPage({
           <section className="settings-section" data-debug-name="Page / Settings / Speech and AI settings">
             <header className="settings-section-heading">
               <h2>{t('Speech & AI')}</h2>
-              <p>{t('Local inference with whisper.cpp')}</p>
+              <p>{t('Local inference with the selected provider')}</p>
             </header>
             <div className="settings-controls">
               <AudioSettingRow
                 label="ASR provider"
                 detail={t(asrStatusState === 'loading' ? 'Checking local runtime.' : asrStatus.detail)}
               >
-                <strong className="settings-value">{t('Whisper.cpp · large-v3 Turbo')}</strong>
+                <select
+                  aria-label={t('ASR provider')}
+                  value={settings.asrProvider}
+                  disabled={!isDesktopApp || asrBusy || preferencesStatus === 'loading'}
+                  onChange={(event) => {
+                    onSelectAsrProvider(event.currentTarget.value === 'qwen3' ? 'qwen3' : 'whisper')
+                  }}
+                >
+                  <option value="whisper">{t('Whisper.cpp · large-v3 Turbo')}</option>
+                  <option value="qwen3">{t('Qwen3-ASR · 1.7B')}</option>
+                </select>
               </AudioSettingRow>
 
               <AudioSettingRow
                 label="Compute backend"
-                detail={`${t('CUDA build')}: ${asrCapabilities?.cudaCompiled ? t('available') : t('not compiled')} · ${t('NVIDIA driver')}: ${asrCapabilities?.cudaDriverAvailable ? t('detected') : t('not detected')} · ${t('cuBLAS runtime')}: ${asrCapabilities?.cudaRuntimeAvailable ? t('available') : t('not found')}.`}
+                detail={asrStatus.provider === 'qwen3'
+                  ? t('Qwen checks CUDA availability when its local Python runtime is prepared.')
+                  : `${t('CUDA build')}: ${asrCapabilities?.cudaCompiled ? t('available') : t('not compiled')} · ${t('NVIDIA driver')}: ${asrCapabilities?.cudaDriverAvailable ? t('detected') : t('not detected')} · ${t('cuBLAS runtime')}: ${asrCapabilities?.cudaRuntimeAvailable ? t('available') : t('not found')}.`}
               >
                 <select
-                  aria-label={t('Whisper compute backend')}
+                  aria-label={t('ASR compute backend')}
                   value={settings.asrBackend}
                   disabled={!isDesktopApp || asrBusy || asrStatus.modelLoaded || preferencesStatus === 'loading'}
                   onChange={(event) => onSettingsChange({
@@ -357,17 +372,19 @@ export function SettingsPage({
                     onClick={() => { void onDownloadAsrModel().catch(() => undefined) }}
                   >
                     {asrStatus.state === 'downloading'
-                      ? t('Downloading · {percent}%').replace('{percent}', String(downloadPercent))
+                      ? asrStatus.provider === 'qwen3'
+                        ? t('Preparing runtime and downloading…')
+                        : t('Downloading · {percent}%').replace('{percent}', String(downloadPercent))
                       : asrStatus.modelDownloaded
                         ? t('Model downloaded')
                         : t('Download model · {size}').replace('{size}', modelSizeLabel)}
                   </button>
-                  {asrStatus.state === 'downloading' ? (
+                  {asrStatus.state === 'downloading' && asrStatus.provider === 'whisper' ? (
                     <progress
                       className="asr-download-progress"
                       max={asrStatus.totalBytes ?? 100}
                       value={asrStatus.downloadedBytes}
-                      aria-label={t('Whisper model download progress')}
+                      aria-label={t('ASR model download progress')}
                     />
                   ) : null}
                 </div>

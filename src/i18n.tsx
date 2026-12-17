@@ -17,6 +17,7 @@ const russianMessages: Record<string, string> = {
   'Desktop runtime connected': 'Среда приложения подключена',
   'Runtime status unavailable': 'Состояние среды приложения недоступно',
   'Checking Whisper runtime': 'Проверка среды Whisper',
+  'Checking local ASR runtime': 'Проверка локальной среды распознавания',
   'Database unavailable': 'База данных недоступна',
   'Desktop app required': 'Требуется настольное приложение',
   Capture: 'Захват аудио',
@@ -36,6 +37,7 @@ const russianMessages: Record<string, string> = {
   'NO ACTIVE SESSION': 'НЕТ АКТИВНОЙ СЕССИИ',
   'Capture pipeline status': 'Состояние аудиоконвейера',
   'Whisper ASR': 'Распознавание Whisper',
+  'Qwen3-ASR': 'Qwen3-ASR',
   LOCAL: 'ЛОКАЛЬНО',
   LOADING: 'ЗАГРУЗКА',
   ERROR: 'ОШИБКА',
@@ -51,9 +53,13 @@ const russianMessages: Record<string, string> = {
   'No transcript segments': 'Нет фрагментов расшифровки',
   'Speak into the selected microphone. Whisper will show preliminary text while it processes each speech segment.':
     'Говорите в выбранный микрофон. Whisper покажет предварительный текст во время обработки каждого фрагмента.',
+  'Speak into the selected microphone. The active ASR provider processes each speech segment locally.':
+    'Говорите в выбранный микрофон. Выбранная система распознавания локально обработает каждый фрагмент.',
   'Start microphone capture to create a local transcript.': 'Включите захват микрофона, чтобы создать локальную расшифровку.',
   'Download and load Whisper from Settings to enable local transcription.':
     'Скачайте и загрузите Whisper в настройках, чтобы включить локальную расшифровку.',
+  'Download and load the selected ASR model from Settings to enable local transcription.':
+    'Скачайте и загрузите выбранную модель в настройках, чтобы включить локальную расшифровку.',
   'Recognized speech': 'Распознанная речь',
   'Recognizing…': 'Распознавание…',
   FINAL: 'ГОТОВО',
@@ -91,6 +97,28 @@ const russianMessages: Record<string, string> = {
   'CPAL audio capture available': 'Захват аудио CPAL доступен',
   'Capturing locally; audio is held in memory only.': 'Захват выполняется локально; аудио хранится только в памяти.',
   'Whisper runtime initialized.': 'Среда Whisper запущена.',
+  'Qwen Python runtime is available; model operations start on request.':
+    'Среда Python для Qwen доступна; модель запускается только по запросу.',
+  'Qwen Python runtime will be installed when the model is downloaded or loaded.':
+    'Среда Python для Qwen установится при загрузке модели.',
+  'Qwen Python worker is ready.': 'Рабочий процесс Python для Qwen готов.',
+  'Qwen Python runtime installed.': 'Среда Python для Qwen установлена.',
+  'Qwen3-ASR model downloaded and ready to load.': 'Модель Qwen3-ASR скачана и готова к загрузке.',
+  'Qwen3-ASR model unloaded.': 'Модель Qwen3-ASR выгружена.',
+  'Qwen3-ASR loaded on CUDA.': 'Qwen3-ASR загружена на CUDA.',
+  'Qwen3-ASR loaded on CPU.': 'Qwen3-ASR загружена на ЦП.',
+  'Qwen CUDA initialization failed; loaded on CPU instead.':
+    'Не удалось запустить Qwen на CUDA; модель загружена на ЦП.',
+  'Qwen Python runtime is not installed.': 'Среда Python для Qwen не установлена.',
+  'Preparing the local Qwen runtime and downloading the model.':
+    'Подготовка локальной среды Qwen и загрузка модели.',
+  'Preparing the local Qwen runtime and loading Qwen3-ASR.':
+    'Подготовка локальной среды Qwen и загрузка Qwen3-ASR.',
+  'Qwen checks CUDA availability when its local Python runtime is prepared.':
+    'Доступность CUDA для Qwen проверяется при настройке локальной среды Python.',
+  'Qwen3-ASR model downloaded; load it to enable transcription.':
+    'Модель Qwen3-ASR скачана; загрузите её, чтобы включить распознавание.',
+  'Qwen3-ASR-1.7B is not downloaded.': 'Модель Qwen3-ASR-1.7B не скачана.',
   'Whisper large-v3 Turbo is not downloaded.': 'Модель Whisper large-v3 Turbo не скачана.',
   'Whisper model verified and ready to load.': 'Модель Whisper проверена и готова к загрузке.',
   'Loading Whisper large-v3 Turbo into memory.': 'Загрузка Whisper large-v3 Turbo в память.',
@@ -105,9 +133,16 @@ const russianMessages: Record<string, string> = {
   'Microphone stream failed: A buffer underrun or overrun occurred.':
     'Ошибка аудиопотока микрофона: возникло переполнение или опустошение буфера.',
   'Download the Whisper model before loading it.': 'Сначала скачайте модель Whisper.',
+  'Download the Qwen3-ASR model before loading it.': 'Сначала скачайте модель Qwen3-ASR.',
   'The Whisper model is already loaded.': 'Модель Whisper уже загружена.',
   'The Whisper model is not loaded.': 'Модель Whisper не загружена.',
   'The Whisper model is already downloading.': 'Модель Whisper уже скачивается.',
+  'The selected ASR model is not loaded.': 'Выбранная модель распознавания не загружена.',
+  'The selected ASR model is already loaded.': 'Выбранная модель распознавания уже загружена.',
+  'The selected ASR model is already downloaded.': 'Выбранная модель распознавания уже скачана.',
+  'An ASR model download is already in progress.': 'Загрузка модели распознавания уже выполняется.',
+  'Wait for the current ASR operation to finish before switching providers.':
+    'Дождитесь завершения текущей операции перед сменой модели распознавания.',
   'Wait for the current model operation to finish.': 'Дождитесь завершения текущей операции с моделью.',
   'Desktop app required to use local storage.': 'Для локального хранилища требуется настольное приложение.',
   'Saved locally on this device.': 'Сохранено локально на этом устройстве.',
@@ -166,9 +201,12 @@ const russianMessages: Record<string, string> = {
   'Speech and AI settings': 'Распознавание речи и ИИ',
   'Speech & AI': 'Речь и ИИ',
   'Local inference with whisper.cpp': 'Локальное распознавание через whisper.cpp',
+  'Local inference with the selected provider': 'Локальное распознавание выбранной моделью',
   'ASR provider': 'Распознаватель речи',
   'Checking local runtime.': 'Проверка локальной среды.',
   'Whisper.cpp · large-v3 Turbo': 'Whisper.cpp · large-v3 Turbo',
+  'Qwen3-ASR · 1.7B': 'Qwen3-ASR · 1.7B',
+  'ASR compute backend': 'Вычислительный движок распознавания',
   'Compute backend': 'Вычислительный движок',
   'CUDA build': 'Сборка CUDA',
   available: 'доступна',
@@ -189,9 +227,12 @@ const russianMessages: Record<string, string> = {
   'Model downloaded': 'Модель скачана',
   'Download model · {size}': 'Скачать модель · {size}',
   'Whisper model status unavailable.': 'Состояние модели Whisper недоступно.',
+  'ASR model status unavailable.': 'Состояние модели распознавания недоступно.',
   'about {size}': 'около {size}',
   'Downloading · {percent}%': 'Загрузка · {percent}%',
   'Whisper model download progress': 'Ход загрузки модели Whisper',
+  'ASR model download progress': 'Ход загрузки модели распознавания',
+  'Preparing runtime and downloading…': 'Подготовка среды и загрузка модели…',
   'Whisper model downloaded; load it to enable transcription.': 'Модель Whisper скачана; загрузите её, чтобы включить распознавание.',
   'Model runtime': 'Состояние модели',
   'Loading…': 'Загрузка…',

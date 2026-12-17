@@ -17,6 +17,7 @@ export interface RuntimeStatus {
 }
 
 export type AsrBackend = 'auto' | 'cuda' | 'cpu'
+export type AsrProviderKind = 'whisper' | 'qwen3'
 export type AsrState = 'idle' | 'downloading' | 'loading' | 'loaded' | 'transcribing' | 'error'
 
 export interface AsrCapabilities {
@@ -30,6 +31,7 @@ export interface AsrCapabilities {
 }
 
 export interface AsrStatus {
+  provider: AsrProviderKind
   state: AsrState
   modelPath: string
   modelDownloaded: boolean
@@ -59,7 +61,7 @@ export interface AppSettings {
   vadPreRollMs: number
   vadPostRollMs: number
   recordingMode: 'Continuous' | 'Push to talk'
-  asrProvider: 'Whisper.cpp' | 'Local (not configured)'
+  asrProvider: AsrProviderKind
   asrBackend: AsrBackend
   interfaceMode: 'Dark' | 'Light'
   modelDirectory: string

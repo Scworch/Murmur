@@ -1,9 +1,9 @@
 import { invoke, isTauri } from '@tauri-apps/api/core'
-import type { AsrBackend, AsrCapabilities, AsrStatus } from '../types'
+import type { AsrBackend, AsrCapabilities, AsrProviderKind, AsrStatus } from '../types'
 
 function assertDesktopApp(): void {
   if (!isTauri()) {
-    throw new Error('Local Whisper inference is available only in the Murmur desktop app.')
+    throw new Error('Local ASR inference is available only in the Murmur desktop app.')
   }
 }
 
@@ -15,6 +15,11 @@ export async function getAsrStatus(): Promise<AsrStatus> {
 export async function getAsrCapabilities(): Promise<AsrCapabilities> {
   assertDesktopApp()
   return invoke<AsrCapabilities>('get_asr_capabilities')
+}
+
+export async function selectAsrProvider(provider: AsrProviderKind): Promise<AsrStatus> {
+  assertDesktopApp()
+  return invoke<AsrStatus>('select_asr_provider', { provider })
 }
 
 export async function downloadAsrModel(): Promise<AsrStatus> {

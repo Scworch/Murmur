@@ -10,7 +10,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   vadPreRollMs: 240,
   vadPostRollMs: 120,
   recordingMode: 'Continuous',
-  asrProvider: 'Whisper.cpp',
+  asrProvider: 'whisper',
   asrBackend: 'auto',
   interfaceMode: 'Dark',
   modelDirectory: '',

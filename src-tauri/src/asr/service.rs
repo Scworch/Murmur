@@ -1,5 +1,9 @@
 use super::{
-    provider::{AsrBackend, AsrCapabilities, AsrProvider, AsrState, AsrStatus, TranscriptUpdate},
+    provider::{
+        AsrBackend, AsrCapabilities, AsrProvider, AsrProviderKind, AsrState, AsrStatus,
+        TranscriptUpdate,
+    },
+    qwen::{QwenProvider, qwen_model_is_downloaded},
     whisper::WhisperProvider,
 };
 use crate::audio::AudioSegment;
@@ -27,6 +31,8 @@ const MAX_QUEUED_SEGMENTS: usize = 4;
 const DOWNLOAD_BUFFER_SIZE: usize = 1024 * 1024;
 
 enum WorkerMessage {
+    SelectProvider(AsrProviderKind),
+    DownloadModel,
     LoadModel(AsrBackend),
     UnloadModel,
     Transcribe(AudioSegment),
@@ -37,8 +43,11 @@ struct AsrServiceInner {
     sender: Sender<WorkerMessage>,
     app: AppHandle,
     model_path: PathBuf,
+    qwen_model_path: PathBuf,
+    qwen_runtime_path: PathBuf,
+    selected_provider: Mutex<AsrProviderKind>,
     status: Arc<Mutex<AsrStatus>>,
-    capabilities: AsrCapabilities,
+    capabilities: Mutex<AsrCapabilities>,
     queued_segments: Arc<AtomicUsize>,
     downloading: Arc<AtomicBool>,
     shutdown: Arc<AtomicBool>,
@@ -79,7 +88,21 @@ impl AsrService {
             .map_err(|error| format!("Could not create the local model directory: {error}"))?;
         let model_path = model_directory.join(MODEL_FILENAME);
         let model_downloaded = model_file_has_expected_size(&model_path);
-        let status = Arc::new(Mutex::new(initial_status(&model_path, model_downloaded)));
+        let qwen_model_path = model_directory
+            .parent()
+            .unwrap_or(&model_directory)
+            .join("qwen3-asr-1.7b");
+        let qwen_runtime_path = model_directory
+            .parent()
+            .unwrap_or(&model_directory)
+            .join("runtimes")
+            .join("qwen-asr");
+        let status = Arc::new(Mutex::new(initial_status(
+            AsrProviderKind::Whisper,
+            &model_path,
+            model_downloaded,
+            MODEL_SIZE_BYTES,
+        )));
         let capabilities =
             WhisperProvider::new(Arc::new(AtomicBool::new(false))).get_capabilities();
         let queued_segments = Arc::new(AtomicUsize::new(0));
@@ -91,6 +114,10 @@ impl AsrService {
         let worker_queue = Arc::clone(&queued_segments);
         let worker_shutdown = Arc::clone(&shutdown);
         let worker_model_path = model_path.clone();
+        let worker_qwen_model_path = qwen_model_path.clone();
+        let worker_qwen_runtime_path = qwen_runtime_path.clone();
+        let worker_downloading = Arc::new(AtomicBool::new(false));
+        let worker_downloading_flag = Arc::clone(&worker_downloading);
         let worker_thread = thread::Builder::new()
             .name("murmur-asr-worker".to_string())
             .spawn(move || {
@@ -100,6 +127,9 @@ impl AsrService {
                     worker_status,
                     worker_queue,
                     worker_model_path,
+                    worker_qwen_model_path,
+                    worker_qwen_runtime_path,
+                    worker_downloading_flag,
                     worker_shutdown,
                 )
             })
@@ -110,10 +140,13 @@ impl AsrService {
                 sender,
                 app,
                 model_path,
+                qwen_model_path,
+                qwen_runtime_path,
+                selected_provider: Mutex::new(AsrProviderKind::Whisper),
                 status,
-                capabilities,
+                capabilities: Mutex::new(capabilities),
                 queued_segments,
-                downloading: Arc::new(AtomicBool::new(false)),
+                downloading: worker_downloading,
                 shutdown,
                 worker_thread: Mutex::new(Some(worker_thread)),
                 download_thread: Mutex::new(None),
@@ -130,7 +163,95 @@ impl AsrService {
     }
 
     pub fn capabilities(&self) -> AsrCapabilities {
-        self.inner.capabilities.clone()
+        self.inner
+            .capabilities
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .clone()
+    }
+
+    pub fn select_provider(&self, provider: AsrProviderKind) -> Result<AsrStatus, String> {
+        let current_provider = *self
+            .inner
+            .selected_provider
+            .lock()
+            .map_err(|_| "ASR provider selection lock is unavailable.".to_string())?;
+        if provider == current_provider {
+            return self.status();
+        }
+
+        let mut status = self
+            .inner
+            .status
+            .lock()
+            .map_err(|_| "ASR status lock is unavailable.".to_string())?;
+        if matches!(
+            status.state,
+            AsrState::Downloading | AsrState::Loading | AsrState::Transcribing
+        ) || self.inner.queued_segments.load(Ordering::Acquire) > 0
+        {
+            return Err(
+                "Wait for the current ASR operation to finish before switching providers."
+                    .to_string(),
+            );
+        }
+
+        let (model_path, downloaded, model_size) = match provider {
+            AsrProviderKind::Whisper => (
+                self.inner.model_path.clone(),
+                model_file_has_expected_size(&self.inner.model_path),
+                MODEL_SIZE_BYTES,
+            ),
+            AsrProviderKind::Qwen3 => (
+                self.inner.qwen_model_path.clone(),
+                qwen_model_is_downloaded(&self.inner.qwen_model_path),
+                4_696_521_512,
+            ),
+        };
+        *self
+            .inner
+            .selected_provider
+            .lock()
+            .map_err(|_| "ASR provider selection lock is unavailable.".to_string())? = provider;
+        status.provider = provider;
+        status.state = AsrState::Loading;
+        status.model_path = model_path.display().to_string();
+        status.model_downloaded = downloaded;
+        status.model_loaded = false;
+        status.backend = None;
+        status.downloaded_bytes = if downloaded { model_size } else { 0 };
+        status.total_bytes = Some(model_size);
+        status.detail = "Switching ASR provider and releasing the previous model.".to_string();
+        status.error = None;
+        publish_status(&self.inner.app, &status);
+        drop(status);
+
+        let capabilities = match provider {
+            AsrProviderKind::Whisper => {
+                WhisperProvider::new(Arc::clone(&self.inner.shutdown)).get_capabilities()
+            }
+            AsrProviderKind::Qwen3 => QwenProvider::new(
+                self.inner.qwen_runtime_path.clone(),
+                Arc::clone(&self.inner.shutdown),
+            )
+            .get_capabilities(),
+        };
+        *self
+            .inner
+            .capabilities
+            .lock()
+            .map_err(|_| "ASR capabilities lock is unavailable.".to_string())? = capabilities;
+
+        if let Err(error) = self
+            .inner
+            .sender
+            .send(WorkerMessage::SelectProvider(provider))
+        {
+            let message = format!("Could not switch the ASR provider: {error}");
+            set_failure(&self.inner.status, &self.inner.app, message.clone());
+            return Err(message);
+        }
+        self.status()
     }
 
     pub fn load_model(&self, backend: AsrBackend) -> Result<AsrStatus, String> {
@@ -141,16 +262,30 @@ impl AsrService {
                 .lock()
                 .map_err(|_| "ASR status lock is unavailable.".to_string())?;
             if !status.model_downloaded {
-                return Err("Download the Whisper model before loading it.".to_string());
+                return Err(match status.provider {
+                    AsrProviderKind::Whisper => {
+                        "Download the Whisper model before loading it.".to_string()
+                    }
+                    AsrProviderKind::Qwen3 => {
+                        "Download the Qwen3-ASR model before loading it.".to_string()
+                    }
+                });
             }
             if status.model_loaded {
-                return Err("The Whisper model is already loaded.".to_string());
+                return Err("The selected ASR model is already loaded.".to_string());
             }
             if matches!(status.state, AsrState::Downloading | AsrState::Loading) {
                 return Err("Wait for the current model operation to finish.".to_string());
             }
             status.state = AsrState::Loading;
-            status.detail = "Loading Whisper large-v3 Turbo into memory.".to_string();
+            status.detail = match status.provider {
+                AsrProviderKind::Whisper => {
+                    "Loading Whisper large-v3 Turbo into memory.".to_string()
+                }
+                AsrProviderKind::Qwen3 => {
+                    "Preparing the local Qwen runtime and loading Qwen3-ASR.".to_string()
+                }
+            };
             status.error = None;
             publish_status(&self.inner.app, &status);
         }
@@ -172,18 +307,18 @@ impl AsrService {
                 .lock()
                 .map_err(|_| "ASR status lock is unavailable.".to_string())?;
             if !status.model_loaded {
-                return Err("The Whisper model is not loaded.".to_string());
+                return Err("The selected ASR model is not loaded.".to_string());
             }
             if status.state == AsrState::Transcribing
                 || self.inner.queued_segments.load(Ordering::Acquire) > 0
             {
                 return Err(
-                    "Wait for pending transcription to finish before unloading Whisper."
+                    "Wait for pending transcription to finish before unloading the model."
                         .to_string(),
                 );
             }
             status.state = AsrState::Loading;
-            status.detail = "Unloading Whisper from memory.".to_string();
+            status.detail = "Unloading the selected ASR model from memory.".to_string();
             status.error = None;
             publish_status(&self.inner.app, &status);
         }
@@ -199,7 +334,7 @@ impl AsrService {
 
     pub fn download_model(&self) -> Result<AsrStatus, String> {
         if self.inner.downloading.swap(true, Ordering::AcqRel) {
-            return Err("The Whisper model is already downloading.".to_string());
+            return Err("An ASR model download is already in progress.".to_string());
         }
         let status_result = self.inner.status.lock();
         let mut status = match status_result {
@@ -212,7 +347,7 @@ impl AsrService {
         {
             if status.model_downloaded {
                 self.inner.downloading.store(false, Ordering::Release);
-                return Err("The Whisper model is already downloaded.".to_string());
+                return Err("The selected ASR model is already downloaded.".to_string());
             }
             if status.model_loaded
                 || matches!(status.state, AsrState::Loading | AsrState::Transcribing)
@@ -222,12 +357,38 @@ impl AsrService {
             }
             status.state = AsrState::Downloading;
             status.downloaded_bytes = 0;
-            status.total_bytes = Some(MODEL_SIZE_BYTES);
-            status.detail = "Downloading Whisper large-v3 Turbo from Hugging Face.".to_string();
+            let (total_bytes, detail) = match status.provider {
+                AsrProviderKind::Whisper => (
+                    Some(MODEL_SIZE_BYTES),
+                    "Downloading Whisper large-v3 Turbo from Hugging Face.".to_string(),
+                ),
+                AsrProviderKind::Qwen3 => (
+                    Some(4_696_521_512),
+                    "Preparing the local Qwen runtime and downloading Qwen3-ASR from Hugging Face."
+                        .to_string(),
+                ),
+            };
+            status.total_bytes = total_bytes;
+            status.detail = detail;
             status.error = None;
             publish_status(&self.inner.app, &status);
         }
         drop(status);
+
+        let selected_provider = *self
+            .inner
+            .selected_provider
+            .lock()
+            .map_err(|_| "ASR provider selection lock is unavailable.".to_string())?;
+        if selected_provider == AsrProviderKind::Qwen3 {
+            if let Err(error) = self.inner.sender.send(WorkerMessage::DownloadModel) {
+                self.inner.downloading.store(false, Ordering::Release);
+                let message = format!("Could not send the Qwen model download request: {error}");
+                set_failure(&self.inner.status, &self.inner.app, message.clone());
+                return Err(message);
+            }
+            return self.status();
+        }
 
         let previous = self
             .inner
@@ -311,38 +472,43 @@ impl AsrService {
         let queued = self.inner.queued_segments.fetch_add(1, Ordering::AcqRel);
         if queued >= MAX_QUEUED_SEGMENTS {
             self.inner.queued_segments.fetch_sub(1, Ordering::AcqRel);
-            return Err(
-                "Whisper queue is full; this audio segment was not transcribed.".to_string(),
-            );
+            return Err("ASR queue is full; this audio segment was not transcribed.".to_string());
         }
         if let Err(error) = self.inner.sender.send(WorkerMessage::Transcribe(segment)) {
             self.inner.queued_segments.fetch_sub(1, Ordering::AcqRel);
-            return Err(format!("Could not queue audio for Whisper: {error}"));
+            return Err(format!("Could not queue audio for ASR: {error}"));
         }
         drop(status);
         Ok(())
     }
 }
 
-fn initial_status(model_path: &Path, model_downloaded: bool) -> AsrStatus {
-    let detail = if model_downloaded {
-        "Whisper model downloaded; load it to enable transcription."
-    } else {
-        "Whisper large-v3 Turbo is not downloaded."
+fn initial_status(
+    provider: AsrProviderKind,
+    model_path: &Path,
+    model_downloaded: bool,
+    model_size: u64,
+) -> AsrStatus {
+    let detail = match (provider, model_downloaded) {
+        (AsrProviderKind::Whisper, true) => {
+            "Whisper model downloaded; load it to enable transcription."
+        }
+        (AsrProviderKind::Whisper, false) => "Whisper large-v3 Turbo is not downloaded.",
+        (AsrProviderKind::Qwen3, true) => {
+            "Qwen3-ASR model downloaded; load it to enable transcription."
+        }
+        (AsrProviderKind::Qwen3, false) => "Qwen3-ASR-1.7B is not downloaded.",
     };
     AsrStatus {
+        provider,
         state: AsrState::Idle,
         model_path: model_path.display().to_string(),
         model_downloaded,
         model_loaded: false,
         backend: None,
         detail: detail.to_string(),
-        downloaded_bytes: if model_downloaded {
-            MODEL_SIZE_BYTES
-        } else {
-            0
-        },
-        total_bytes: Some(MODEL_SIZE_BYTES),
+        downloaded_bytes: if model_downloaded { model_size } else { 0 },
+        total_bytes: Some(model_size),
         error: None,
     }
 }
@@ -365,41 +531,136 @@ fn run_worker(
     status: Arc<Mutex<AsrStatus>>,
     queued_segments: Arc<AtomicUsize>,
     model_path: PathBuf,
+    qwen_model_path: PathBuf,
+    qwen_runtime_path: PathBuf,
+    downloading: Arc<AtomicBool>,
     shutdown: Arc<AtomicBool>,
 ) {
-    let mut provider = WhisperProvider::new(Arc::clone(&shutdown));
+    let mut active_kind = AsrProviderKind::Whisper;
+    let mut active_model_path = model_path.clone();
+    let mut provider: Box<dyn AsrProvider> = Box::new(WhisperProvider::new(Arc::clone(&shutdown)));
     if let Err(error) = provider.initialize() {
         set_failure(
             &status,
             &app,
-            format!("Whisper initialization failed: {error}"),
+            format!("ASR provider initialization failed: {error}"),
         );
     }
 
-    while let Ok(message) = receiver.recv() {
+    loop {
+        let message = match receiver.recv_timeout(Duration::from_millis(250)) {
+            Ok(message) => message,
+            Err(mpsc::RecvTimeoutError::Disconnected) => break,
+            Err(mpsc::RecvTimeoutError::Timeout) => {
+                if let Err(error) = provider.check_health() {
+                    update_status(&status, &app, |current| {
+                        current.state = AsrState::Error;
+                        current.model_loaded = false;
+                        current.backend = None;
+                        current.detail = error.clone();
+                        current.error = Some(error.clone());
+                    });
+                    emit_asr_error(&app, &error);
+                }
+                continue;
+            }
+        };
         if shutdown.load(Ordering::Acquire) && !matches!(&message, WorkerMessage::Shutdown) {
             if matches!(&message, WorkerMessage::Transcribe(_)) {
                 queued_segments.fetch_sub(1, Ordering::AcqRel);
             }
+            if matches!(&message, WorkerMessage::DownloadModel) {
+                downloading.store(false, Ordering::Release);
+            }
             continue;
         }
         match message {
-            WorkerMessage::LoadModel(backend) => match provider.load_model(&model_path, backend) {
-                Ok(actual_backend) => update_status(&status, &app, |current| {
-                    current.state = AsrState::Loaded;
-                    current.model_loaded = true;
-                    current.backend = Some(actual_backend);
-                    current.detail = provider.get_status().detail;
-                    current.error = None;
-                }),
-                Err(error) => set_failure(&status, &app, error),
-            },
+            WorkerMessage::SelectProvider(kind) => {
+                if provider.get_status().model_loaded
+                    && let Err(error) = provider.unload_model()
+                {
+                    log::warn!("Could not unload the previous ASR provider cleanly: {error}");
+                }
+                if let Err(error) = provider.shutdown() {
+                    log::warn!("Could not shut down the previous ASR provider cleanly: {error}");
+                }
+                active_kind = kind;
+                let (next_provider, next_model_path, model_downloaded, model_size) = match kind {
+                    AsrProviderKind::Whisper => (
+                        Box::new(WhisperProvider::new(Arc::clone(&shutdown)))
+                            as Box<dyn AsrProvider>,
+                        model_path.clone(),
+                        model_file_has_expected_size(&model_path),
+                        MODEL_SIZE_BYTES,
+                    ),
+                    AsrProviderKind::Qwen3 => (
+                        Box::new(QwenProvider::new(
+                            qwen_runtime_path.clone(),
+                            Arc::clone(&shutdown),
+                        )) as Box<dyn AsrProvider>,
+                        qwen_model_path.clone(),
+                        qwen_model_is_downloaded(&qwen_model_path),
+                        4_696_521_512,
+                    ),
+                };
+                provider = next_provider;
+                active_model_path = next_model_path;
+                if let Err(error) = provider.initialize() {
+                    set_failure(&status, &app, error);
+                    continue;
+                }
+                let initial =
+                    initial_status(kind, &active_model_path, model_downloaded, model_size);
+                update_status(&status, &app, |current| *current = initial);
+            }
+            WorkerMessage::DownloadModel => {
+                if active_kind != AsrProviderKind::Qwen3 {
+                    downloading.store(false, Ordering::Release);
+                    set_failure(
+                        &status,
+                        &app,
+                        "Qwen download was requested while another provider was selected."
+                            .to_string(),
+                    );
+                    continue;
+                }
+                let result = provider.download_model(&active_model_path);
+                downloading.store(false, Ordering::Release);
+                match result {
+                    Ok(()) => update_status(&status, &app, |current| {
+                        current.state = AsrState::Idle;
+                        current.model_downloaded = qwen_model_is_downloaded(&active_model_path);
+                        current.downloaded_bytes = if current.model_downloaded {
+                            4_696_521_512
+                        } else {
+                            0
+                        };
+                        current.detail = provider.get_status().detail;
+                        current.error = None;
+                    }),
+                    Err(error) => {
+                        set_failure(&status, &app, format!("Qwen download failed: {error}"));
+                    }
+                }
+            }
+            WorkerMessage::LoadModel(backend) => {
+                match provider.load_model(&active_model_path, backend) {
+                    Ok(actual_backend) => update_status(&status, &app, |current| {
+                        current.state = AsrState::Loaded;
+                        current.model_loaded = true;
+                        current.backend = Some(actual_backend);
+                        current.detail = provider.get_status().detail;
+                        current.error = None;
+                    }),
+                    Err(error) => set_failure(&status, &app, error),
+                }
+            }
             WorkerMessage::UnloadModel => match provider.unload_model() {
                 Ok(()) => update_status(&status, &app, |current| {
                     current.state = AsrState::Idle;
                     current.model_loaded = false;
                     current.backend = None;
-                    current.detail = "Whisper model unloaded.".to_string();
+                    current.detail = provider.get_status().detail;
                     current.error = None;
                 }),
                 Err(error) => set_failure(&status, &app, error),
@@ -411,7 +672,7 @@ fn run_worker(
                 }
                 if !provider.get_status().model_loaded {
                     queued_segments.fetch_sub(1, Ordering::AcqRel);
-                    emit_asr_error(&app, "Whisper model is not loaded; audio segment skipped.");
+                    emit_asr_error(&app, "ASR model is not loaded; audio segment skipped.");
                     continue;
                 }
 
@@ -456,7 +717,7 @@ fn run_worker(
                             current.model_loaded = provider_status.model_loaded;
                             current.backend = provider_status.backend;
                             current.detail =
-                                "Whisper is ready; the last segment failed.".to_string();
+                                "ASR provider is ready; the last segment failed.".to_string();
                             current.error = Some(error);
                         });
                     }
@@ -468,7 +729,7 @@ fn run_worker(
     }
 
     if let Err(error) = provider.shutdown() {
-        log::error!("Could not shut down the Whisper provider cleanly: {error}");
+        log::error!("Could not shut down the ASR provider cleanly: {error}");
     }
 }
 

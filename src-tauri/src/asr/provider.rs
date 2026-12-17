@@ -5,6 +5,13 @@ use std::sync::Arc;
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
+pub enum AsrProviderKind {
+    Whisper,
+    Qwen3,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub enum AsrBackend {
     Auto,
     Cuda,
@@ -26,6 +33,7 @@ pub struct AsrCapabilities {
 #[derive(Clone, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AsrStatus {
+    pub provider: AsrProviderKind,
     pub state: AsrState,
     pub model_path: String,
     pub model_downloaded: bool,
@@ -68,6 +76,9 @@ pub struct TranscriptUpdate {
 
 pub trait AsrProvider {
     fn initialize(&mut self) -> Result<(), String>;
+    fn download_model(&mut self, _model_path: &Path) -> Result<(), String> {
+        Err("Model download is not supported by this ASR provider.".to_string())
+    }
     fn load_model(&mut self, model_path: &Path, backend: AsrBackend) -> Result<AsrBackend, String>;
     fn unload_model(&mut self) -> Result<(), String>;
     fn transcribe(
@@ -78,4 +89,7 @@ pub trait AsrProvider {
     fn get_status(&self) -> ProviderStatus;
     fn get_capabilities(&self) -> AsrCapabilities;
     fn shutdown(&mut self) -> Result<(), String>;
+    fn check_health(&mut self) -> Result<(), String> {
+        Ok(())
+    }
 }

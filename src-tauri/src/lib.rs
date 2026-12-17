@@ -187,6 +187,7 @@ pub fn run() {
             get_runtime_status,
             asr::get_asr_status,
             asr::get_asr_capabilities,
+            asr::select_asr_provider,
             asr::download_asr_model,
             asr::load_asr_model,
             asr::unload_asr_model,

@@ -28,7 +28,7 @@ The interface and microphone capture run without downloading the Whisper model. 
 - `src/types.ts` - shared frontend contracts
 - `src-tauri/src/lib.rs` - desktop core, Tauri commands, plugins, tray, and migration
 - `src-tauri/src/audio` - device enumeration, capture lifecycle, resampling, segmentation, and VAD
-- `src-tauri/src/asr` - provider interface, Whisper runtime, model lifecycle, and transcription worker
+- `src-tauri/src/asr` - shared provider interface, Whisper runtime, Qwen Python worker, model lifecycle, and transcription queue
 - `src-tauri/models` - bundled Silero ONNX model and its license
 - `src-tauri/capabilities` - Tauri IPC capabilities
 
@@ -39,6 +39,8 @@ Microphone capture runs in CPAL's audio callback and writes mono samples to a bo
 Audio segments are converted to PCM 16 kHz mono and held in memory for local transcription; raw audio is never written to disk. A bounded worker queue keeps Whisper inference outside the CPAL callback and audio processing thread. Queue overflow and recognition errors are surfaced in the interface.
 
 Whisper large-v3 Turbo is downloaded only after the user requests it in Settings. It is stored under the user's local application data directory, verified against the pinned Hugging Face file size and SHA-256, and is not included in Git or the application installer. HTTPS downloads use Rustls with an explicit `ring` provider. The runtime uses CUDA when the Windows build, NVIDIA driver, and cuBLAS runtime are available. cuBLAS is delay-loaded so the app still starts without the CUDA Toolkit runtime; the automatic backend then falls back to CPU. Russian and English use automatic language detection. Preliminary callback text is marked separately and replaced by the finalized segment result.
+
+Qwen3-ASR-1.7B is an optional independent provider. Selecting it and choosing **Download model** lazily creates an isolated Python environment under Murmur's local application data, installs the official `qwen-asr` Transformers backend and a CUDA-enabled PyTorch runtime when an NVIDIA driver is present (otherwise CPU PyTorch), then downloads the model. The Python worker is not started at application launch. It receives JSON Lines control messages and length-prefixed PCM bytes over private stdin/stdout pipes; it does not open an HTTP server or write audio to disk. Segments are transcribed sequentially and published as final results; the Transformers backend is not treated as a streaming API. Models and Python packages remain outside the repository and installer. `Auto` uses CUDA when the worker reports it available and falls back to CPU if CUDA model loading fails. The worker is stopped when switching providers, keeping only one heavy model resident by default. Offline inference uses the already-downloaded local model and installed Python packages. The worker appears in the process resource details, including RAM and per-process GPU memory when Windows exposes it.
 
 The bundled Silero model is from the [official Silero VAD repository](https://github.com/snakers4/silero-vad), pinned to commit `446da2ad95fc90d67a3b12e12ea3f5410b9b3ec4` and licensed under MIT; see `src-tauri/models/LICENSE-silero-vad.txt`.
 
