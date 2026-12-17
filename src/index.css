@@ -3,8 +3,9 @@
 :root {
   font-family: "Segoe UI Variable", "Segoe UI", sans-serif;
   font-size: 14px;
-  color: #f4f6f8;
-  background: #0d1013;
+  color: #e2e9f0;
+  background: #0d1117;
+  color-scheme: dark;
   font-synthesis: none;
   text-rendering: optimizeLegibility;
   -webkit-font-smoothing: antialiased;
@@ -35,21 +36,21 @@ button {
 }
 
 :focus-visible {
-  outline: 2px solid #b9e4c9;
+  outline: 2px solid #59d8a5;
   outline-offset: 3px;
 }
 
 ::selection {
-  color: #0d1013;
-  background: #b9e4c9;
+  color: #0d1117;
+  background: #59d8a5;
 }
 
 input {
-  caret-color: #b9e4c9;
+  caret-color: #59d8a5;
 }
 
 * {
-  scrollbar-color: #57635d #111518;
+  scrollbar-color: #3a4b5b #0d1117;
   scrollbar-width: thin;
 }
 
@@ -59,11 +60,10 @@ input {
 }
 
 ::-webkit-scrollbar-track {
-  background: #111518;
+  background: #0d1117;
 }
 
 ::-webkit-scrollbar-thumb {
-  border: 2px solid #111518;
-  border-radius: 999px;
-  background: #57635d;
+  border: 2px solid #0d1117;
+  background: #3a4b5b;
 }

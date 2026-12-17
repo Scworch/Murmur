@@ -1,5 +1,5 @@
 import { Icon } from '../components/Icon'
-import { StatusChip } from '../components/StatusChip'
+import { StatusChip, type StatusTone } from '../components/StatusChip'
 import type { CapabilityStatus, LoadStatus, RuntimeStatus } from '../types'
 
 interface HomePageProps {
@@ -30,6 +30,44 @@ function databaseLabel(status: LoadStatus): string {
   }
 }
 
+function loadTone(status: LoadStatus): StatusTone {
+  switch (status) {
+    case 'loading': return 'loading'
+    case 'ready': return 'ready'
+    case 'error': return 'error'
+    case 'unavailable': return 'muted'
+  }
+}
+
+function capabilityTone(capability: CapabilityStatus | undefined, loadStatus: LoadStatus): StatusTone {
+  if (loadStatus === 'loading') return 'loading'
+  if (loadStatus === 'error') return 'error'
+  if (capability?.state === 'ready') return 'ready'
+  if (capability) return 'warning'
+  return 'muted'
+}
+
+function WatchRow({ label, value, tone }: { label: string; value: string; tone: StatusTone }) {
+  return (
+    <div className={`watch-row tone-${tone}`}>
+      <dt>{label}</dt>
+      <dd><span className="watch-dot" aria-hidden="true" />{value}</dd>
+    </div>
+  )
+}
+
+function PipelineStep({ label, value, tone }: { label: string; value: string; tone: StatusTone }) {
+  return (
+    <li className={`pipeline-step tone-${tone}`}>
+      <span className="pipeline-marker" aria-hidden="true" />
+      <div>
+        <strong>{label}</strong>
+        <span>{value}</span>
+      </div>
+    </li>
+  )
+}
+
 export function HomePage({
   databaseStatus,
   databaseError,
@@ -37,85 +75,107 @@ export function HomePage({
   runtimeStatus,
   runtimeError,
 }: HomePageProps) {
+  const microphoneDetail = capabilityDetail(
+    runtimeStatus?.microphone,
+    runtimeStatusState,
+    'Audio engine not implemented',
+  )
+  const asrDetail = capabilityDetail(runtimeStatus?.asr, runtimeStatusState, 'No local ASR model configured')
+  const databaseTone = loadTone(databaseStatus)
+
   return (
     <div className="page home-page">
       <header className="page-heading">
         <div>
-          <h1>Capture workspace</h1>
+          <h1>Capture</h1>
+          <p className="page-description">Local voice notes for development sessions.</p>
         </div>
         <StatusChip
-          label="Microphone"
-          detail={capabilityDetail(runtimeStatus?.microphone, runtimeStatusState, 'Audio engine not implemented')}
+          label="Microphone input"
+          detail={microphoneDetail}
+          tone={capabilityTone(runtimeStatus?.microphone, runtimeStatusState)}
         />
       </header>
 
       <div className="home-grid">
-        <section className="session-card panel">
-          <div className="panel-heading">
-            <div>
-              <h2>No active session</h2>
-            </div>
-            <span className="idle-badge">IDLE</span>
-          </div>
+        <section className="trace-inspector" aria-labelledby="trace-title">
+          <header className="trace-header">
+            <h2 id="trace-title">Capture trace</h2>
+            <span className="trace-session-state">NO ACTIVE SESSION</span>
+          </header>
 
-          <div className="transcript-stage">
-            <div className="waveform" aria-hidden="true">
-              {Array.from({ length: 36 }, (_, index) => (
-                <span key={index} style={{ '--bar': `${18 + ((index * 17) % 45)}%` } as React.CSSProperties} />
-              ))}
-            </div>
-            <div className="empty-transcript">
-              <Icon name="mic" size={26} />
-              <p>Transcription will appear here</p>
-            </div>
-          </div>
+          <ol className="pipeline-list" aria-label="Capture pipeline status">
+            <PipelineStep
+              label="Audio input"
+              value={microphoneDetail}
+              tone={capabilityTone(runtimeStatus?.microphone, runtimeStatusState)}
+            />
+            <PipelineStep
+              label="Local session"
+              value={databaseLabel(databaseStatus)}
+              tone={databaseTone}
+            />
+            <PipelineStep
+              label="Speech model"
+              value={asrDetail}
+              tone={capabilityTone(runtimeStatus?.asr, runtimeStatusState)}
+            />
+          </ol>
 
-          <div className="recording-controls">
-            <button type="button" className="record-button" disabled title="Audio engine is available in a later stage">
+          <section className="transcript-region" aria-labelledby="transcript-title">
+            <div className="transcript-region-heading">
+              <h3 id="transcript-title">Transcript</h3>
+              <span>Awaiting capture</span>
+            </div>
+            <div className="transcript-empty" role="status">
+              <div className="trace-gutter" aria-hidden="true"><span /></div>
+              <div>
+                <h3>No transcript segments</h3>
+                <p>Conversation text will appear here when local audio capture and speech recognition are available.</p>
+              </div>
+            </div>
+          </section>
+
+          <footer className="recording-controls">
+            <button
+              type="button"
+              className="record-button"
+              disabled
+              title="Audio capture is not implemented in this build."
+            >
               <Icon name="record" size={20} />
-              <span>Recording unavailable</span>
+              <span>Start recording</span>
             </button>
             <div className="record-meta">
-              <span>00:00</span>
-              <span>Foundation build</span>
+              <strong>Unavailable in this build</strong>
+              <span>{microphoneDetail}</span>
             </div>
-          </div>
+          </footer>
         </section>
 
         <aside className="runtime-column">
-          <section className="panel compact-panel">
-            <h3 className="panel-title">Speech engine</h3>
-            <div className="provider-row">
-              <div className="provider-icon"><Icon name="spark" size={18} /></div>
-              <div>
-                <strong>ASR</strong>
-                <span>{capabilityDetail(runtimeStatus?.asr, runtimeStatusState, 'No local ASR model configured')}</span>
-              </div>
-            </div>
-          </section>
-
-          <section className="panel compact-panel">
-            <h3 className="panel-title">AI runtime</h3>
-            <StatusChip
-              label="Local AI"
-              detail={capabilityDetail(runtimeStatus?.aiRuntime, runtimeStatusState, 'AI runtime not implemented')}
-              tone={runtimeStatus?.aiRuntime.state === 'ready' ? 'ready' : 'muted'}
-            />
-          </section>
-
-          <section className="panel compact-panel">
-            <h3 className="panel-title">System status</h3>
-            <div className="system-list">
-              <div><span>Database</span><strong>{databaseLabel(databaseStatus)}</strong></div>
-              <div>
-                <span>Tray</span>
-                <strong>{capabilityDetail(runtimeStatus?.tray, runtimeStatusState, 'Desktop app required')}</strong>
-              </div>
-              <div>
-                <span>Hotkey</span>
-                <strong>{capabilityDetail(runtimeStatus?.globalShortcut, runtimeStatusState, 'Desktop app required')}</strong>
-              </div>
-            </div>
+          <section className="inspector-panel" aria-labelledby="runtime-title">
+            <header className="inspector-heading">
+              <h2 id="runtime-title">Runtime watch</h2>
+              <span className="runtime-label">{runtimeStatusState === 'ready' ? 'CONNECTED' : runtimeStatusState.toUpperCase()}</span>
+            </header>
+            <dl className="watch-list">
+              <WatchRow
+                label="ai.runtime"
+                value={capabilityDetail(runtimeStatus?.aiRuntime, runtimeStatusState, 'AI runtime not implemented')}
+                tone={capabilityTone(runtimeStatus?.aiRuntime, runtimeStatusState)}
+              />
+              <WatchRow
+                label="system.tray"
+                value={capabilityDetail(runtimeStatus?.tray, runtimeStatusState, 'Desktop app required')}
+                tone={capabilityTone(runtimeStatus?.tray, runtimeStatusState)}
+              />
+              <WatchRow
+                label="global.shortcut"
+                value={capabilityDetail(runtimeStatus?.globalShortcut, runtimeStatusState, 'Desktop app required')}
+                tone={capabilityTone(runtimeStatus?.globalShortcut, runtimeStatusState)}
+              />
+            </dl>
             {databaseError ? <p className="inline-error" role="alert">Database unavailable: {databaseError}</p> : null}
             {runtimeError ? <p className="inline-error" role="alert">Runtime status unavailable: {runtimeError}</p> : null}
           </section>

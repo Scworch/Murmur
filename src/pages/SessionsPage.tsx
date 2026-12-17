@@ -44,52 +44,77 @@ export function SessionsPage() {
   }
 
   return (
-    <div className="page">
+    <div className="page sessions-page">
       <header className="page-heading">
         <div>
           <h1>Sessions</h1>
+          <p className="page-description">Saved locally on this device.</p>
         </div>
-        {state.status === 'empty' ? <span className="count-pill">0 records</span> : null}
-        {state.status === 'data' ? <span className="count-pill">{state.sessions.length} records</span> : null}
+        {state.status === 'empty' ? <span className="count-pill">0 sessions</span> : null}
+        {state.status === 'data' ? <span className="count-pill">{state.sessions.length} sessions</span> : null}
       </header>
 
       {state.status === 'loading' ? (
-        <section className="state-panel panel" role="status" aria-live="polite">
-          <span className="state-mark" aria-hidden="true" />
-          <h2>Loading sessions</h2>
-          <p>Reading saved sessions from the local database.</p>
+        <section className="state-panel sessions-loading" role="status" aria-live="polite">
+          <div className="loading-copy">
+            <strong>Loading sessions</strong>
+            <span>Reading saved sessions from the local database.</span>
+          </div>
+          <div className="loading-rows" aria-hidden="true">
+            <div className="skeleton-row"><span /><span /><span /></div>
+            <div className="skeleton-row"><span /><span /><span /></div>
+            <div className="skeleton-row"><span /><span /><span /></div>
+          </div>
         </section>
       ) : null}
       {state.status === 'unavailable' ? (
-        <section className="state-panel panel" role="status">
-          <div className="empty-state-mark">M</div>
+        <section className="state-panel tone-warning" role="status">
+          <span className="state-mark" aria-hidden="true" />
           <h2>Desktop app required</h2>
-          <p>Session history is stored in Murmur’s local SQLite database and isn’t available in browser preview.</p>
+          <p>Session history uses Murmur’s local SQLite database. This browser preview does not have desktop storage access.</p>
         </section>
       ) : null}
       {state.status === 'empty' ? (
-        <section className="empty-state panel">
-          <div className="empty-state-mark">M</div>
-          <h2>No sessions yet</h2>
-          <p>Session history will appear here when audio recording is implemented.</p>
+        <section className="state-panel empty-sessions" role="status">
+          <div className="trace-gutter" aria-hidden="true"><span /></div>
+          <h2>No saved sessions</h2>
+          <p>Session records will appear here when audio capture is implemented.</p>
         </section>
       ) : (
         state.status === 'data' ? (
-          <section className="sessions-table panel">
-            <div className="table-head"><span>Session</span><span>Started</span><span>Status</span><span>Duration</span></div>
-            {state.sessions.map((session) => (
-              <div className="table-row" key={session.id}>
-                <strong>{session.title}</strong>
-                <span>{new Date(session.started_at).toLocaleString()}</span>
-                <span>{session.status}</span>
-                <span>{session.duration_seconds}s</span>
-              </div>
-            ))}
-          </section>
+          <table className="sessions-table">
+            <caption className="sr-only">Sessions saved in the local database</caption>
+            <thead>
+              <tr>
+                <th scope="col">Session</th>
+                <th scope="col">Started</th>
+                <th scope="col">Status</th>
+                <th scope="col">Duration</th>
+              </tr>
+            </thead>
+            <tbody>
+              {state.sessions.map((session) => {
+                const startedAt = new Date(session.started_at)
+                const startedLabel = Number.isNaN(startedAt.getTime())
+                  ? session.started_at
+                  : startedAt.toLocaleString()
+
+                return (
+                  <tr key={session.id}>
+                    <td><strong>{session.title}</strong></td>
+                    <td><span className="session-cell-label">Started</span><time dateTime={session.started_at}>{startedLabel}</time></td>
+                    <td><span className="session-cell-label">Status</span><span className="session-status">{session.status}</span></td>
+                    <td><span className="session-cell-label">Duration</span>{session.duration_seconds}s</td>
+                  </tr>
+                )
+              })}
+            </tbody>
+          </table>
         ) : null
       )}
       {state.status === 'error' ? (
-        <section className="state-panel panel session-error" role="alert">
+        <section className="state-panel session-error" role="alert">
+          <span className="state-mark" aria-hidden="true" />
           <h2>Couldn’t load sessions</h2>
           <p>{state.message}</p>
           <button type="button" className="retry-button" onClick={retrySessions}>

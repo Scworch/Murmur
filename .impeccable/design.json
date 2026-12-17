@@ -1,0 +1,252 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-12-17T03:36:28.956+03:00",
+  "title": "Design System: Murmur",
+  "extensions": {
+    "colorMeta": {
+      "canvas": {
+        "role": "neutral",
+        "displayName": "Canvas",
+        "canonical": "#0d1117",
+        "tonalRamp": ["#080b0f", "#0a0e13", "#0d1117", "#11171e", "#171f28", "#1d2833", "#25333f", "#30424f"]
+      },
+      "sidebar": {
+        "role": "neutral",
+        "displayName": "Sidebar",
+        "canonical": "#101720",
+        "tonalRamp": ["#090d12", "#0d131a", "#101720", "#141d26", "#19232d", "#202b36", "#273542", "#30414f"]
+      },
+      "surface": {
+        "role": "neutral",
+        "displayName": "Surface",
+        "canonical": "#121a23",
+        "tonalRamp": ["#090d11", "#0d1318", "#121a23", "#18232d", "#20303c", "#293c49", "#334956", "#415b68"]
+      },
+      "surface-raised": {
+        "role": "neutral",
+        "displayName": "Raised Surface",
+        "canonical": "#18232d",
+        "tonalRamp": ["#0c1116", "#111922", "#18232d", "#1f2d39", "#283945", "#324652", "#3d5663", "#496775"]
+      },
+      "surface-active": {
+        "role": "neutral",
+        "displayName": "Active Surface",
+        "canonical": "#202c37",
+        "tonalRamp": ["#10151a", "#172029", "#202c37", "#293847", "#334858", "#3d5969", "#486a79", "#557a8a"]
+      },
+      "line": {
+        "role": "neutral",
+        "displayName": "Steel Line",
+        "canonical": "#283746",
+        "tonalRamp": ["#12171c", "#1a232b", "#283746", "#354a5a", "#435c6d", "#536f80", "#658297", "#7a96a8"]
+      },
+      "line-strong": {
+        "role": "neutral",
+        "displayName": "Strong Steel",
+        "canonical": "#3a4b5b",
+        "tonalRamp": ["#171c21", "#27333e", "#3a4b5b", "#4b6070", "#5d7383", "#708798", "#859dac", "#9fb2bf"]
+      },
+      "text": {
+        "role": "neutral",
+        "displayName": "Foreground",
+        "canonical": "#e2e9f0",
+        "tonalRamp": ["#52606b", "#697784", "#82909b", "#9ca8b2", "#b5bfca", "#cad3dc", "#dde4ea", "#eef2f5"]
+      },
+      "muted": {
+        "role": "neutral",
+        "displayName": "Muted Steel",
+        "canonical": "#9aa8b6",
+        "tonalRamp": ["#3d464e", "#52606b", "#697784", "#7f8c98", "#9aa8b6", "#afbac5", "#c5ced6", "#dde3e8"]
+      },
+      "accent": {
+        "role": "primary",
+        "displayName": "Inspection Mint",
+        "canonical": "#59d8a5",
+        "tonalRamp": ["#173a2e", "#235744", "#33745a", "#479171", "#59d8a5", "#78e1b8", "#9aeaca", "#bcefdc"]
+      },
+      "warning": {
+        "role": "tertiary",
+        "displayName": "Unavailable Amber",
+        "canonical": "#ffb56b",
+        "tonalRamp": ["#4d3420", "#73502f", "#966f43", "#bc9058", "#e0ad69", "#ffb56b", "#ffc98f", "#ffddb4"]
+      },
+      "danger": {
+        "role": "tertiary",
+        "displayName": "Failure Red",
+        "canonical": "#ff888b",
+        "tonalRamp": ["#4d2528", "#73373a", "#99484c", "#bf6063", "#df7779", "#ff888b", "#ffa3a5", "#ffc2c3"]
+      },
+      "info": {
+        "role": "secondary",
+        "displayName": "Runtime Blue",
+        "canonical": "#8ab4f8",
+        "tonalRamp": ["#263a55", "#365478", "#476da0", "#6087bd", "#789fd2", "#8ab4f8", "#a8c7fa", "#c7dafb"]
+      }
+    },
+    "typographyMeta": {
+      "display": {
+        "displayName": "Display",
+        "purpose": "Page titles: 25px at desktop, 22px below 680px."
+      },
+      "headline": {
+        "displayName": "Headline",
+        "purpose": "Panel and section headings."
+      },
+      "body": {
+        "displayName": "Body",
+        "purpose": "Descriptions and explanatory status copy."
+      },
+      "label": {
+        "displayName": "Label and Mono",
+        "purpose": "Identifiers, counts, runtime labels, and tabular values."
+      }
+    },
+    "shadows": [],
+    "motion": [
+      {
+        "name": "state-feedback",
+        "value": "160ms ease",
+        "purpose": "Navigation and retry state transitions."
+      },
+      {
+        "name": "reduced-motion",
+        "value": "0.01ms",
+        "purpose": "Prefers-reduced-motion override for substantive transitions and animations."
+      }
+    ],
+    "breakpoints": [
+      {
+        "name": "compact",
+        "value": "1080px"
+      },
+      {
+        "name": "rail-collapse",
+        "value": "680px"
+      },
+      {
+        "name": "narrow",
+        "value": "380px"
+      }
+    ]
+  },
+  "components": [
+    {
+      "name": "Primary Navigation",
+      "kind": "nav",
+      "refersTo": "nav-item",
+      "description": "Square navigation items in a 216px rail, collapsing to a 62px icon rail.",
+      "html": "<aside class=\"ds-sidebar\"><div class=\"ds-brand\"><span class=\"ds-brand-mark\">M</span><span>Murmur</span></div><nav class=\"ds-nav\" aria-label=\"Primary navigation\"><button class=\"ds-nav-item ds-nav-active\" type=\"button\"><svg width=\"19\" height=\"19\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.7\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M3 11.5 12 4l9 7.5M5.5 10v9h13v-9M9 19v-5h6v5\"/></svg><span>Home</span></button><button class=\"ds-nav-item\" type=\"button\"><svg width=\"19\" height=\"19\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.7\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M4 5h16v14H4zM8 9h8M8 13h5\"/></svg><span>Sessions</span></button></nav></aside>",
+      "css": ".ds-sidebar { width: 216px; min-height: 220px; display: flex; flex-direction: column; padding: 18px 14px 12px; border-right: 1px solid #283746; background: #101720; color: #e2e9f0; }.ds-brand { display: flex; align-items: center; gap: 10px; min-height: 38px; padding: 2px 6px; font-size: 14px; font-weight: 650; }.ds-brand-mark { display: grid; width: 30px; height: 30px; place-items: center; border: 1px solid #3a4b5b; background: #18232d; color: #59d8a5; }.ds-nav { display: flex; flex-direction: column; gap: 4px; margin-top: 36px; }.ds-nav-item { display: grid; min-height: 42px; grid-template-columns: 20px minmax(0, 1fr); align-items: center; gap: 11px; padding: 0 11px; border: 1px solid transparent; background: transparent; color: #9aa8b6; text-align: left; font-family: \"Segoe UI Variable\", \"Segoe UI\", sans-serif; font-size: 13px; font-weight: 550; transition: background-color 160ms ease, color 160ms ease, border-color 160ms ease; }.ds-nav-item svg { width: 19px; height: 19px; }.ds-nav-item:hover { border-color: #283746; background: #121a23; color: #e2e9f0; }.ds-nav-item:focus-visible { outline: 2px solid #59d8a5; outline-offset: 3px; }.ds-nav-active { border-color: #3a4b5b; background: #202c37; color: #e2e9f0; }.ds-nav-active svg { color: #59d8a5; }"
+    },
+    {
+      "name": "Ready Status Chip",
+      "kind": "chip",
+      "refersTo": "status-chip-ready",
+      "description": "Ready-state status with a filled mint marker.",
+      "html": "<div class=\"ds-status-chip\" role=\"status\"><span class=\"ds-status-dot ds-status-ready\"></span><div><strong>system.tray</strong><span>Active</span></div></div>",
+      "css": ".ds-status-chip { display: grid; min-width: 190px; grid-template-columns: 9px minmax(0, 1fr); align-items: start; gap: 10px; padding: 9px 11px; border: 1px solid #283746; background: #121a23; color: #e2e9f0; font-family: \"Segoe UI Variable\", \"Segoe UI\", sans-serif; }.ds-status-dot { width: 7px; height: 7px; margin-top: 4px; border: 1px solid #9aa8b6; border-radius: 50%; }.ds-status-chip > div { display: flex; flex-direction: column; gap: 3px; }.ds-status-chip strong { font-size: 12px; font-weight: 650; }.ds-status-chip span:last-child { color: #9aa8b6; font-size: 12px; line-height: 1.4; }.ds-status-ready { border-color: #59d8a5; background: #59d8a5; }"
+    },
+    {
+      "name": "Warning Status Chip",
+      "kind": "chip",
+      "refersTo": "status-chip-warning",
+      "description": "Loading or unavailable status with an amber ring.",
+      "html": "<div class=\"ds-status-chip\" role=\"status\"><span class=\"ds-status-dot ds-status-warning\"></span><div><strong>Microphone input</strong><span>Unavailable in this build</span></div></div>",
+      "css": ".ds-status-chip { display: grid; min-width: 190px; grid-template-columns: 9px minmax(0, 1fr); align-items: start; gap: 10px; padding: 9px 11px; border: 1px solid #283746; background: #121a23; color: #e2e9f0; font-family: \"Segoe UI Variable\", \"Segoe UI\", sans-serif; }.ds-status-dot { width: 7px; height: 7px; margin-top: 4px; border: 1px solid #9aa8b6; border-radius: 50%; }.ds-status-chip > div { display: flex; flex-direction: column; gap: 3px; }.ds-status-chip strong { font-size: 12px; font-weight: 650; }.ds-status-chip span:last-child { color: #9aa8b6; font-size: 12px; line-height: 1.4; }.ds-status-warning { border-color: #ffb56b; }"
+    },
+    {
+      "name": "Disabled Recording Control",
+      "kind": "button",
+      "refersTo": "record-button-disabled",
+      "description": "The only recording control currently shipped; it is disabled and explicitly unavailable.",
+      "html": "<button class=\"ds-record-disabled\" type=\"button\" disabled><svg viewBox=\"0 0 20 20\" aria-hidden=\"true\"><circle cx=\"10\" cy=\"10\" r=\"5\" fill=\"currentColor\"/></svg><span>Start recording</span></button>",
+      "css": ".ds-record-disabled { display: inline-flex; min-width: 160px; min-height: 40px; align-items: center; justify-content: center; gap: 9px; padding: 0 13px; border: 1px solid #3a4b5b; background: #18232d; color: #9aa8b6; font-family: \"Segoe UI Variable\", \"Segoe UI\", sans-serif; font-size: 12px; font-weight: 600; cursor: not-allowed; }.ds-record-disabled svg { width: 20px; height: 20px; color: #ffb56b; }.ds-record-disabled:focus-visible { outline: 2px solid #59d8a5; outline-offset: 3px; }"
+    },
+    {
+      "name": "Watch Row",
+      "kind": "custom",
+      "refersTo": "label",
+      "description": "Monospace key with a state-dot value for runtime inspection.",
+      "html": "<dl class=\"ds-watch\"><div class=\"ds-watch-row ds-watch-ready\"><dt>system.tray</dt><dd><span class=\"ds-watch-dot\"></span>Active</dd></div></dl>",
+      "css": ".ds-watch { margin: 0; padding: 0 15px; }.ds-watch-row { display: grid; grid-template-columns: minmax(90px, .82fr) minmax(0, 1.18fr); align-items: start; gap: 10px; padding: 11px 0; border-bottom: 1px solid #283746; }.ds-watch-row dt { color: #9aa8b6; font-family: \"Cascadia Code\", \"Cascadia Mono\", Consolas, monospace; font-size: 10px; font-variant-numeric: tabular-nums; line-height: 1.5; }.ds-watch-row dd { display: grid; grid-template-columns: 8px minmax(0, 1fr); align-items: start; gap: 8px; margin: 0; color: #e2e9f0; font-family: \"Segoe UI Variable\", \"Segoe UI\", sans-serif; font-size: 12px; line-height: 1.45; }.ds-watch-dot { width: 8px; height: 8px; margin-top: 4px; border: 1px solid #59d8a5; border-radius: 50%; background: #59d8a5; }"
+    },
+    {
+      "name": "Settings Row",
+      "kind": "custom",
+      "refersTo": "body",
+      "description": "Definition-list configuration row with a prominent mono value and muted detail.",
+      "html": "<dl class=\"ds-settings\"><div class=\"ds-settings-row\"><dt>ASR provider</dt><dd><strong>No local ASR model configured</strong><small>Only local processing is planned; no cloud provider is offered.</small></dd></div></dl>",
+      "css": ".ds-settings { margin: 0; }.ds-settings-row { display: grid; grid-template-columns: minmax(130px, .72fr) minmax(0, 1.28fr); align-items: start; gap: 14px; padding: 13px 0; border-bottom: 1px solid #283746; }.ds-settings-row dt { color: #9aa8b6; font-family: \"Segoe UI Variable\", \"Segoe UI\", sans-serif; font-size: 12px; line-height: 1.45; }.ds-settings-row dd { display: flex; flex-direction: column; gap: 4px; margin: 0; }.ds-settings-row dd strong { color: #e2e9f0; font-family: \"Cascadia Code\", \"Cascadia Mono\", Consolas, monospace; font-size: 11px; font-variant-numeric: tabular-nums; font-weight: 500; line-height: 1.5; }.ds-settings-row dd small { color: #9aa8b6; font-family: \"Segoe UI Variable\", \"Segoe UI\", sans-serif; font-size: 12px; line-height: 1.45; }"
+    },
+    {
+      "name": "Trace State Panel",
+      "kind": "card",
+      "refersTo": "surface",
+      "description": "Square state panel for unavailable, empty, loading, or error views.",
+      "html": "<section class=\"ds-state-panel ds-state-warning\" role=\"status\"><span class=\"ds-state-mark\"></span><h2>Desktop app required</h2><p>Session history uses Murmur's local SQLite database. This browser preview does not have desktop storage access.</p></section>",
+      "css": ".ds-state-panel { display: flex; min-height: 310px; flex-direction: column; align-items: flex-start; justify-content: center; gap: 9px; padding: 28px; border: 1px solid #283746; background: #121a23; font-family: \"Segoe UI Variable\", \"Segoe UI\", sans-serif; }.ds-state-mark { width: 8px; height: 8px; margin-bottom: 2px; border: 1px solid #9aa8b6; border-radius: 50%; }.ds-state-panel h2 { margin: 8px 0 0; color: #e2e9f0; font-size: 16px; font-weight: 650; }.ds-state-panel p { max-width: 60ch; margin: 0; color: #9aa8b6; font-size: 13px; line-height: 1.55; }.ds-state-warning .ds-state-mark { border-color: #ffb56b; }"
+    },
+    {
+      "name": "Retry Button",
+      "kind": "button",
+      "refersTo": "retry-button",
+      "description": "Enabled square utility action shown for recoverable session loading errors.",
+      "html": "<button class=\"ds-retry\" type=\"button\">Try again</button>",
+      "css": ".ds-retry { min-height: 38px; margin-top: 6px; padding: 0 13px; border: 1px solid #3a4b5b; background: #18232d; color: #e2e9f0; font-family: \"Segoe UI Variable\", \"Segoe UI\", sans-serif; font-size: 12px; font-weight: 600; transition: background-color 160ms ease, border-color 160ms ease; }.ds-retry:hover { border-color: #8ab4f8; background: #202c37; }.ds-retry:focus-visible { outline: 2px solid #59d8a5; outline-offset: 3px; }"
+    }
+  ],
+  "narrative": {
+    "northStar": "The Debugger Trace Inspector",
+    "overview": "Murmur is a compact, dark inspection console: a labeled navigation rail frames a live trace workspace rather than a marketing or dashboard layout. Surfaces stay dense and quiet, with information organized into bordered regions, definition lists, segmented pipeline rows, and in-place status markers. The interface communicates readiness and failure through small, durable changes; it does not imply captured speech or active AI behavior that the build has not implemented.\n\nThe visual character comes from a blue-black IDE-like field, cool steel dividers, a single mint state accent, and tabular mono only where values benefit from stable alignment. The system avoids gradients, glow, hard offset shadows, equal-card grids, and decorative elevation.",
+    "keyCharacteristics": [
+      "Blue-black inspection surfaces with restrained tonal separation.",
+      "1px steel borders and square, utility-led containers.",
+      "Mint readiness, amber loading/unavailable, red error, and blue informational accents.",
+      "Segmented trace and watch layouts with a 160ms state-feedback transition.",
+      "Honest empty, loading, unavailable, and error states."
+    ],
+    "rules": [
+      {
+        "name": "The State Color Rule",
+        "body": "State dots and state text must come from real load or runtime state. Mint means ready, amber means loading or unavailable, red means error, and muted means no usable status.",
+        "section": "colors"
+      },
+      {
+        "name": "The One Accent Rule",
+        "body": "Mint marks the brand, active navigation, and ready states; keep it sparse and out of large surfaces. `::selection` is its only background fill, and panels remain neutral.",
+        "section": "colors"
+      },
+      {
+        "name": "The Compact Text Rule",
+        "body": "Secondary copy stays in 12px or 13px text with 1.45 or 1.55 line-height and 60ch or less when used as a state-panel/transcript measure.",
+        "section": "typography"
+      },
+      {
+        "name": "The Border Not Shadow Rule",
+        "body": "Separate panels and controls with 1px steel borders or tonal fills. Do not add shadows to create hierarchy.",
+        "section": "elevation"
+      },
+      {
+        "name": "The 160ms Feedback Rule",
+        "body": "Navigation and retry state changes use 160ms ease transitions. Hover, focus, and state changes must remain immediate enough for a status inspector. `prefers-reduced-motion: reduce` disables substantive motion by setting transition and animation durations to `0.01ms`.",
+        "section": "elevation"
+      }
+    ],
+    "dos": [
+      "Do use the blue-black canvas and tonal surface hierarchy for inspection layouts.",
+      "Do use 1px steel borders, mono labels, tabular numerals, and in-place state markers.",
+      "Do preserve a 216px rail at desktop widths and collapse it to 62px at 680px.",
+      "Do keep transcript and state explanations honest, with exact implementation limits where the build does not yet provide a capability.",
+      "Do use 160ms transitions for state feedback and honor reduced motion.",
+      "Do use mint only for ready-state signals, amber for loading/unavailable, red for errors, and muted for unknown status."
+    ],
+    "donts": [
+      "Don't add gradients, glowing edges, hard offset shadows, or elevated-card treatments.",
+      "Don't turn status information into an equal-card grid or decorative dashboard.",
+      "Don't add sample transcripts, sample sessions, or fictional runtime values.",
+      "Don't document recording, ASR, AI processing, or audio capture as implemented behavior.",
+      "Don't round panels or controls: square containers are the established form language.",
+      "Don't canonicalize the 58ch transcript copy width or one-off paddings as layout tokens; only repeated rhythm earns token status."
+    ]
+  }
+}

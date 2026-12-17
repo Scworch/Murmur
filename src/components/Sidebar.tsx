@@ -25,8 +25,9 @@ export function Sidebar({ page, onNavigate, runtimeStatusState }: SidebarProps) 
 
   return (
     <aside className="sidebar">
-      <div className="brand-mark" aria-label="Murmur">
-        <span>M</span>
+      <div className="brand-mark">
+        <span className="brand-symbol" aria-hidden="true">M</span>
+        <span className="brand-name">Murmur</span>
       </div>
       <nav className="sidebar-nav" aria-label="Primary navigation">
         {items.map((item) => (
@@ -37,6 +38,7 @@ export function Sidebar({ page, onNavigate, runtimeStatusState }: SidebarProps) 
             onClick={() => onNavigate(item.id)}
             title={item.label}
             aria-label={item.label}
+            aria-current={page === item.id ? 'page' : undefined}
           >
             <Icon name={item.icon} size={19} />
             <span>{item.label}</span>
@@ -44,12 +46,16 @@ export function Sidebar({ page, onNavigate, runtimeStatusState }: SidebarProps) 
         ))}
       </nav>
       <div
-        className={`runtime-dot runtime-dot-${runtimeStatusState}`}
+        className="runtime-indicator"
         role="status"
         aria-label={runtimeLabel}
         title={runtimeLabel}
       >
-        <span aria-hidden="true" />
+        <span className={`runtime-indicator-dot tone-${runtimeStatusState}`} aria-hidden="true" />
+        <span className="runtime-indicator-copy">
+          <span>Desktop runtime</span>
+          <strong>{runtimeLabel}</strong>
+        </span>
       </div>
     </aside>
   )
