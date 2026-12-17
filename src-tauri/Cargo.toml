@@ -31,7 +31,8 @@ rubato = "0.16.2"
 crossbeam-queue = "0.3.12"
 ort = { version = "=2.0.0-rc.15", features = ["ndarray"] }
 sha2 = "0.10.9"
-ureq = { version = "3.6.0", default-features = false, features = ["rustls"] }
+ureq = { version = "3.6.0", default-features = false, features = ["rustls-no-provider", "rustls-webpki-roots"] }
+rustls = { version = "0.23", default-features = false, features = ["ring"] }
 
 [target."cfg(windows)".dependencies]
 hypomnesis = { version = "0.2.16", default-features = false, features = ["dxgi", "pdh"] }

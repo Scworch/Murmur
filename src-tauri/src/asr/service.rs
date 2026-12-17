@@ -353,6 +353,12 @@ fn model_file_has_expected_size(path: &Path) -> bool {
         .unwrap_or(false)
 }
 
+#[allow(deprecated)]
+fn model_download_tls_crypto_provider() -> Arc<rustls::crypto::CryptoProvider> {
+    // Avoid AWS-LC's AVX-512 entropy path on CPUs where AVX-512 is unavailable.
+    Arc::new(rustls::crypto::ring::default_provider())
+}
+
 fn run_worker(
     app: AppHandle,
     receiver: Receiver<WorkerMessage>,
@@ -495,7 +501,15 @@ fn download_model_file(
     }
 
     let result = (|| {
-        let response = ureq::get(MODEL_DOWNLOAD_URL)
+        let tls_config = ureq::tls::TlsConfig::builder()
+            .unversioned_rustls_crypto_provider(model_download_tls_crypto_provider())
+            .build();
+        let agent = ureq::Agent::config_builder()
+            .tls_config(tls_config)
+            .build()
+            .new_agent();
+        let response = agent
+            .get(MODEL_DOWNLOAD_URL)
             .call()
             .map_err(|error| format!("Could not connect to Hugging Face: {error}"))?;
         let mut reader = response.into_body().into_reader();

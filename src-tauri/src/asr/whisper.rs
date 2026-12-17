@@ -190,7 +190,6 @@ impl AsrProvider for WhisperProvider {
         let mut parameters = FullParams::new(SamplingStrategy::Greedy { best_of: 1 });
         parameters.set_n_threads(thread_count);
         parameters.set_language(None);
-        parameters.set_detect_language(true);
         parameters.set_no_context(true);
         parameters.set_print_progress(false);
         parameters.set_print_realtime(false);
