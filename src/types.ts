@@ -325,7 +325,7 @@ export interface ThoughtRecord {
   clarification_summary: string | null
   clarification_options: string
   clarification_cancelled: number
-  status: 'ready' | 'clarification_needed'
+  status: 'ready' | 'clarification_needed' | 'cancelled'
   created_at: string
   updated_at: string
 }

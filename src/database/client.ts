@@ -288,8 +288,16 @@ export async function createProjectTask(
   projectId: number | null,
   sourceThoughtId: number | null,
   sourceSessionId: number | null,
+  preventDuplicate = true,
 ): Promise<number> {
   const db = await initializeDatabase()
+  if (preventDuplicate && sourceThoughtId !== null) {
+    const existing = await db.select<Array<{ task_id: number }>>(
+      'SELECT task_id FROM task_thought_links WHERE thought_id = ? AND relation = ? LIMIT 1',
+      [sourceThoughtId, 'source'],
+    )
+    if (existing[0]) return existing[0].task_id
+  }
   const result = await db.execute(
     'INSERT INTO tasks (title, description, prompt, project_id, source_thought_id, source_session_id) VALUES (?, ?, ?, ?, ?, ?)',
     [title.trim(), description.trim(), prompt.trim(), projectId, sourceThoughtId, sourceSessionId],

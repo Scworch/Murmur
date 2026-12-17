@@ -285,6 +285,9 @@ function App() {
                 recordingMode={appSettings.recordingMode}
                 asrProvider={appSettings.asrProvider}
                 onRecordingModeChange={(recordingMode) => updateSettings({ recordingMode })}
+                activeProjectId={appSettings.activeProjectId}
+                onActiveProjectChange={(activeProjectId) => updateSettings({ activeProjectId })}
+                onOpenThoughts={() => setPage('thoughts')}
                 onAsrProviderChange={(provider) => {
                   void asr.selectProvider(provider)
                     .then(() => updateSettings({ asrProvider: provider }))

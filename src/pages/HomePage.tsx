@@ -1,4 +1,6 @@
 import { Icon } from '../components/Icon'
+import { useEffect, useState } from 'react'
+import { listProjects, listThoughtRecords } from '../database/client'
 import { StatusChip, type StatusTone } from '../components/StatusChip'
 import { useInterfaceLanguage, useTranslate } from '../i18n'
 import type {
@@ -8,6 +10,8 @@ import type {
   AppSettings,
   AsrProviderKind,
   AsrStatus,
+  ProjectRecord,
+  ThoughtRecord,
   CapabilityStatus,
   LoadStatus,
   RuntimeStatus,
@@ -36,6 +40,9 @@ interface HomePageProps {
   asrProvider: AsrProviderKind
   onRecordingModeChange: (mode: AppSettings['recordingMode']) => void
   onAsrProviderChange: (provider: AsrProviderKind) => void
+  activeProjectId: number | null
+  onActiveProjectChange: (projectId: number | null) => void
+  onOpenThoughts: () => void
 }
 
 function capabilityDetail(
@@ -133,9 +140,32 @@ export function HomePage({
   asrProvider,
   onRecordingModeChange,
   onAsrProviderChange,
+  activeProjectId,
+  onActiveProjectChange,
+  onOpenThoughts,
 }: HomePageProps) {
   const t = useTranslate()
   const language = useInterfaceLanguage()
+  const [projects, setProjects] = useState<ProjectRecord[]>([])
+  const [latestThought, setLatestThought] = useState<ThoughtRecord | null>(null)
+  useEffect(() => {
+    if (!isDesktopApp) return
+    let active = true
+    void Promise.all([listProjects(), listThoughtRecords(20)])
+      .then(([nextProjects, nextThoughts]) => {
+        if (!active) return
+        setProjects(nextProjects)
+        setLatestThought(nextThoughts.find((thought) =>
+          activeProjectId === null
+            ? thought.project_id === null
+            : thought.project_id === activeProjectId,
+        ) ?? null)
+      })
+      .catch(() => undefined)
+    return () => {
+      active = false
+    }
+  }, [activeProjectId, isDesktopApp])
   const capturing = audioStatus.state === 'capturing'
   const microphoneDetail = capturing
     ? `${audioStatus.deviceName ?? t('Microphone')} · ${audioStatus.inputSampleRate ?? 0} Hz`
@@ -180,6 +210,48 @@ export function HomePage({
           tone={micTone}
         />
       </header>
+
+      <section className="workspace-project-strip" aria-label={t('Unified workspace')}>
+        <label>
+          <span>{t('Active project')}</span>
+          <select
+            value={activeProjectId ?? ''}
+            onChange={(event) => onActiveProjectChange(event.currentTarget.value ? Number(event.currentTarget.value) : null)}
+          >
+            <option value="">{t('No project')}</option>
+            {projects.map((project) => (
+              <option key={project.id} value={project.id}>{project.name}</option>
+            ))}
+          </select>
+        </label>
+        <div className="workspace-project-status">
+          <span>{t('Current project')}</span>
+          <strong>{projects.find((project) => project.id === activeProjectId)?.name ?? t('No project')}</strong>
+        </div>
+        <button type="button" className="refresh-devices-button" onClick={onOpenThoughts}>
+          {t('Open thought workspace')}
+        </button>
+      </section>
+
+      {latestThought ? (
+        <section className="unified-thought-preview" aria-label={t('Latest thought transformation')}>
+          <div>
+            <span>{t('Original transcript')}</span>
+            <p>{latestThought.original_transcript}</p>
+          </div>
+          <div>
+            <span>{t('Cleaned thought')}</span>
+            <p>{latestThought.cleaned_thought}</p>
+          </div>
+          <div>
+            <span>{t('Generated prompt')}</span>
+            <p>{latestThought.user_corrections || latestThought.generated_prompt || latestThought.clarification_question || t('Awaiting clarification')}</p>
+          </div>
+          <button type="button" className="retry-button" onClick={onOpenThoughts}>
+            {t('Continue transformation')}
+          </button>
+        </section>
+      ) : null}
 
       <div className="home-grid">
         <section

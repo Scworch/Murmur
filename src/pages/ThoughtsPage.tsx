@@ -303,6 +303,36 @@ export function ThoughtsPage({
     }
   }
 
+  const splitRequirementsIntoTasks = async () => {
+    if (!selectedRecord) return
+    const requirements = result?.requirements ?? []
+    if (requirements.length < 2) {
+      setNotice(t('No independent requirements to split.'))
+      return
+    }
+    setIsSaving(true)
+    setError(null)
+    try {
+      for (const requirement of requirements) {
+        await createProjectTask(
+          requirement,
+          requirement,
+          requirement,
+          selectedRecord.project_id ?? activeProject?.id ?? null,
+          selectedRecord.id,
+          selectedRecord.session_id,
+          false,
+        )
+      }
+      setTasks(await listProjectTasks(activeProject?.id ?? null))
+      setNotice(t('Independent requirements created as separate tasks.'))
+    } catch (reason) {
+      setError(errorMessage(reason))
+    } finally {
+      setIsSaving(false)
+    }
+  }
+
   const openTask = async (task: ProjectTask) => {
     setSelectedTaskId(task.id)
     setTaskDraft({
@@ -717,6 +747,14 @@ export function ThoughtsPage({
                       onClick={() => void createTaskFromThought()}
                     >
                       {t('Create task')}
+                    </button>
+                    <button
+                      type="button"
+                      className="refresh-devices-button"
+                      disabled={!selectedRecord || isSaving}
+                      onClick={() => void splitRequirementsIntoTasks()}
+                    >
+                      {t('Split requirements')}
                     </button>
                     {selectedRecord?.user_corrections ? (
                       <button
