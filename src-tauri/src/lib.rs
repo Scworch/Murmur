@@ -133,20 +133,29 @@ fn get_build_info() -> Result<BuildInfo, String> {
 }
 
 #[tauri::command]
-fn open_capture_overlay(app: tauri::AppHandle) -> Result<(), String> {
+fn toggle_capture_overlay(app: tauri::AppHandle) -> Result<(), String> {
     if let Some(window) = app.get_webview_window("capture-overlay") {
         window
             .set_always_on_top(true)
             .map_err(|error| format!("Could not pin the capture overlay: {error}"))?;
-        return window
-            .show()
-            .map_err(|error| format!("Could not show the capture overlay: {error}"));
+        let visible = window
+            .is_visible()
+            .map_err(|error| format!("Could not check the capture overlay visibility: {error}"))?;
+        return if visible {
+            window
+                .hide()
+                .map_err(|error| format!("Could not hide the capture overlay: {error}"))
+        } else {
+            window
+                .show()
+                .map_err(|error| format!("Could not show the capture overlay: {error}"))
+        };
     }
 
     tauri::WebviewWindowBuilder::new(
         &app,
         "capture-overlay",
-        tauri::WebviewUrl::App("index.html?capture-overlay=1".into()),
+        tauri::WebviewUrl::App("index.html".into()),
     )
     .title("Murmur Capture")
     .inner_size(320.0, 100.0)
@@ -509,7 +518,7 @@ pub fn run() {
             configure_window_behavior,
             set_start_with_windows,
             get_start_with_windows,
-            open_capture_overlay,
+            toggle_capture_overlay,
             close_capture_overlay
         ])
         .setup(|app| {

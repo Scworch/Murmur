@@ -11,7 +11,7 @@ import {
   finishRecordingSession,
   initializeDatabase,
 } from './database/client'
-import { configureWindowBehavior, getBuildInfo, openCaptureOverlay } from './commands/runtime'
+import { configureWindowBehavior, getBuildInfo, toggleCaptureOverlay } from './commands/runtime'
 import { getAsrStatus, setAsrModelDirectory } from './commands/asr'
 import {
   getLlmModelRuntimeStatus,
@@ -486,7 +486,7 @@ function MainApp() {
   const showCaptureOverlay = useCallback(async () => {
     setRuntimeError(null)
     try {
-      await openCaptureOverlay()
+      await toggleCaptureOverlay()
     } catch (reason) {
       setRuntimeError(reason instanceof Error ? reason.message : String(reason))
     }
@@ -547,6 +547,7 @@ function MainApp() {
                 audioError={audio.error}
                 audioDeviceStatus={audio.deviceStatus}
                 audioDevices={audio.devices}
+                microphone={appSettings.microphone}
                 recordingMode={appSettings.recordingMode}
                 asrProvider={appSettings.asrProvider}
                 onRecordingModeChange={(recordingMode) => updateSettings({ recordingMode })}
@@ -584,6 +585,7 @@ function MainApp() {
                 activeProjectId={appSettings.activeProjectId}
                 onActiveProjectChange={(activeProjectId) => updateSettings({ activeProjectId })}
                 isDesktopApp={isDesktopApp}
+                settings={appSettings}
               />
             ) : null}
             {page === 'settings' ? (
@@ -615,6 +617,7 @@ function MainApp() {
                     .then(() => updateSettings({ asrProvider: provider }))
                     .catch(() => undefined)
                 }}
+                gpuMemoryTotalBytes={resourceMetrics?.gpuMemoryTotalBytes ?? null}
               />
             ) : null}
             </Suspense>
@@ -635,7 +638,7 @@ function MainApp() {
 }
 
 function App() {
-  if (new URLSearchParams(window.location.search).has('capture-overlay')) {
+  if (isTauri() && getCurrentWindow().label === 'capture-overlay') {
     return <CaptureOverlay />
   }
   return <MainApp />

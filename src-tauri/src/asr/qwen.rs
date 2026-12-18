@@ -268,8 +268,11 @@ impl AsrProvider for QwenProvider {
                 model_path.display()
             ));
         }
+        self.report_progress("Loading the Qwen3-ASR model; elapsed 0s.");
         let shutdown = Arc::clone(&self.shutdown_requested);
-        let result = self.ensure_worker()?.request(
+        let progress_callback = self.progress_callback.clone();
+        let mut last_report = Duration::ZERO;
+        let result = self.ensure_worker()?.request_with_progress(
             json!({
                 "command": "load_model",
                 "model_path": model_path.to_string_lossy(),
@@ -281,6 +284,18 @@ impl AsrProvider for QwenProvider {
             }),
             None,
             &shutdown,
+            |elapsed| {
+                if elapsed.saturating_sub(last_report) >= Duration::from_secs(1) {
+                    emit_progress(
+                        progress_callback.as_ref(),
+                        format!(
+                            "Loading the Qwen3-ASR model; elapsed {}.",
+                            format_elapsed(elapsed)
+                        ),
+                    );
+                    last_report = elapsed;
+                }
+            },
         )?;
         let actual_backend = parse_backend(
             result
@@ -480,11 +495,22 @@ impl QwenWorker {
 
     fn request(
         &mut self,
-        mut request: Value,
+        request: Value,
         payload: Option<&[u8]>,
         shutdown: &AtomicBool,
     ) -> Result<Value, String> {
+        self.request_with_progress(request, payload, shutdown, |_| {})
+    }
+
+    fn request_with_progress(
+        &mut self,
+        mut request: Value,
+        payload: Option<&[u8]>,
+        shutdown: &AtomicBool,
+        mut on_wait: impl FnMut(Duration),
+    ) -> Result<Value, String> {
         self.check_health()?;
+        let started_at = std::time::Instant::now();
         self.next_id = self.next_id.wrapping_add(1);
         let request_id = self.next_id;
         request["id"] = json!(request_id);
@@ -536,6 +562,7 @@ impl QwenWorker {
                     return Err("Qwen worker closed its output pipe.".to_string());
                 }
                 Err(RecvTimeoutError::Timeout) => {
+                    on_wait(started_at.elapsed());
                     if let Some(status) = self.child.try_wait().map_err(|error| {
                         format!("Could not check the Qwen worker process: {error}")
                     })? {
@@ -633,13 +660,13 @@ fn install_managed_python(
         download_python_runtime(&archive_path, |received, total| {
             let detail = match total {
                 Some(total) if total > 0 => format!(
-                    "Downloading Python runtime: {:.1} of {:.1} MiB.",
-                    received as f64 / 1_048_576.0,
-                    total as f64 / 1_048_576.0
+                    "Downloading Python runtime: {:.1} of {:.1} MB.",
+                    received as f64 / 1_000_000.0,
+                    total as f64 / 1_000_000.0
                 ),
                 _ => format!(
-                    "Downloading Python runtime: {:.1} MiB received.",
-                    received as f64 / 1_048_576.0
+                    "Downloading Python runtime: {:.1} MB received.",
+                    received as f64 / 1_000_000.0
                 ),
             };
             emit_progress(progress_callback, detail);
@@ -814,7 +841,7 @@ fn run_process_with_progress(
             let _ = child.wait();
             return Err("Qwen runtime setup was canceled during application shutdown.".to_string());
         }
-        if last_progress.elapsed() >= Duration::from_secs(5) {
+        if last_progress.elapsed() >= Duration::from_secs(1) {
             on_progress(started_at.elapsed());
             last_progress = std::time::Instant::now();
         }

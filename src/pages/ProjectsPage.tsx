@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
+import { listen } from '@tauri-apps/api/event'
 import { open } from '@tauri-apps/plugin-dialog'
+import { generateLlmText } from '../commands/llm'
 import {
   createProject,
   deleteProject,
@@ -14,18 +16,61 @@ import {
   writeProjectTerms,
 } from '../database/client'
 import { useInterfaceLanguage, useTranslate } from '../i18n'
-import type { ProjectIndexResult, ProjectRecord, ProjectTerm, SessionRecord } from '../types'
+import type {
+  AppSettings,
+  ProjectIndexProgress,
+  ProjectIndexResult,
+  ProjectRecord,
+  ProjectTerm,
+  SessionRecord,
+} from '../types'
 
 interface ProjectsPageProps {
   activeProjectId: number | null
   onActiveProjectChange: (id: number | null) => void
   isDesktopApp: boolean
+  settings: AppSettings
+}
+
+function selectedTermSuggestions(response: string, candidates: ProjectTerm[]): ProjectTerm[] {
+  const fencedJson = response.match(/```(?:json)?\s*([\s\S]*?)```/i)?.[1]
+  let parsed: unknown
+  try {
+    parsed = JSON.parse(fencedJson ?? response)
+  } catch {
+    throw new Error('The local model returned invalid term suggestions.')
+  }
+  if (!parsed || typeof parsed !== 'object' || !('selected_terms' in parsed)) {
+    throw new Error('The local model returned invalid term suggestions.')
+  }
+  const selected = (parsed as { selected_terms?: unknown }).selected_terms
+  if (!Array.isArray(selected) || selected.some((term) => typeof term !== 'string')) {
+    throw new Error('The local model returned invalid term suggestions.')
+  }
+  const byName = new Map(candidates.map((term) => [term.term.trim().toLocaleLowerCase(), term]))
+  const uniqueTerms = new Set(selected.map((term: string) => term.trim().toLocaleLowerCase()))
+  const result = [...uniqueTerms]
+    .map((term) => byName.get(term))
+    .filter((term): term is ProjectTerm => term !== undefined)
+  if (result.length === 0) {
+    throw new Error('The local model did not select any project-specific terms.')
+  }
+  return result
+}
+
+function elapsedLabel(seconds: number): string {
+  const minutes = Math.floor(seconds / 60)
+  const remainingSeconds = seconds % 60
+  return minutes > 0
+    ? `${minutes}:${remainingSeconds.toString().padStart(2, '0')}`
+    : `${remainingSeconds}s`
 }
 
 export function ProjectsPage({
   activeProjectId,
   onActiveProjectChange,
   isDesktopApp,
+  settings,
 }: ProjectsPageProps) {
   const t = useTranslate()
   const language = useInterfaceLanguage()
@@ -39,6 +84,10 @@ export function ProjectsPage({
   const [termDraft, setTermDraft] = useState({ term: '', aliases: '', description: '' })
   const [editing, setEditing] = useState<ProjectRecord | null>(null)
   const [indexResult, setIndexResult] = useState<ProjectIndexResult | null>(null)
+  const [indexProgress, setIndexProgress] = useState<ProjectIndexProgress | null>(null)
+  const [indexStartedAt, setIndexStartedAt] = useState<number | null>(null)
+  const [progressClock, setProgressClock] = useState(0)
+  const [refiningTerms, setRefiningTerms] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
@@ -72,10 +121,13 @@ export function ProjectsPage({
     setEditing(project ? { ...project, excluded_directories: [...project.excluded_directories] } : null)
     setError(null)
     setIndexResult(null)
+    setIndexProgress(null)
+    setIndexStartedAt(null)
     if (project) {
       try {
         await refreshProjectData(project)
       } catch (reason) {
+        setIndexProgress(null)
         setError(errorMessage(reason))
       }
     } else {
@@ -124,6 +176,32 @@ export function ProjectsPage({
     return () => { active = false }
   }, [activeProjectId, isDesktopApp])
 
+  useEffect(() => {
+    if (!isDesktopApp || selectedId === null) return
+    let active = true
+    let unlisten: (() => void) | undefined
+    void listen<ProjectIndexProgress>('project-index-progress', (event) => {
+      if (active && event.payload.projectId === selectedId) {
+        setIndexProgress(event.payload)
+      }
+    }).then((stop) => {
+      if (active) unlisten = stop
+      else stop()
+    }).catch((reason: unknown) => {
+      if (active) setError(errorMessage(reason))
+    })
+    return () => {
+      active = false
+      unlisten?.()
+    }
+  }, [isDesktopApp, selectedId])
+
+  useEffect(() => {
+    if (indexStartedAt === null) return
+    const timer = window.setInterval(() => setProgressClock(Date.now()), 1000)
+    return () => window.clearInterval(timer)
+  }, [indexStartedAt])
+
   const chooseRepository = async () => {
     setError(null)
     try {
@@ -157,6 +235,43 @@ export function ProjectsPage({
     } catch (reason) {
       setError(errorMessage(reason))
     } finally {
+      setIndexStartedAt(null)
+      setBusy(false)
+    }
+  }
+
+  const refineTermsWithModel = async () => {
+    if (!selectedProject || !settings.llmModel || terms.length === 0) return
+    setBusy(true)
+    setRefiningTerms(true)
+    setError(null)
+    try {
+      const candidates = terms.map((term) => term.term)
+      const prompt = [
+        'Curate a compact glossary for this software project.',
+        'Select only terms from the candidate list that are distinctive project components, domain vocabulary, technical abbreviations, or names useful for coding tasks and speech recognition.',
+        'Exclude generic programming words, common technologies, ordinary documentation vocabulary, and incidental symbols.',
+        'Do not invent, rename, or add terms. Return only valid JSON with this shape: {"selected_terms":["exact candidate term"]}.',
+        `Project: ${selectedProject.name}`,
+        `Description: ${selectedProject.description || 'Not provided'}`,
+        `Candidates: ${JSON.stringify(candidates)}`,
+      ].join('\n')
+      const response = await generateLlmText(
+        settings.llmProvider,
+        settings.llmEndpoint,
+        settings.llmModel,
+        prompt,
+        {
+          temperature: 0.1,
+          topP: 0.8,
+          contextLength: Math.min(settings.llmContextLength, 8192),
+        },
+      )
+      setTerms(selectedTermSuggestions(response, terms))
+    } catch (reason) {
+      setError(errorMessage(reason))
+    } finally {
+      setRefiningTerms(false)
       setBusy(false)
     }
   }
@@ -200,7 +315,26 @@ export function ProjectsPage({
     setBusy(true)
     setError(null)
     setIndexResult(null)
+    setIndexStartedAt(Date.now())
+    setProgressClock(Date.now())
+    setIndexProgress({
+      projectId: selectedProject.id,
+      stage: 'scanning',
+      completedFiles: 0,
+      totalFiles: 0,
+      percent: null,
+      elapsedSeconds: 0,
+    })
+    setEditing((current) => current && current.id === selectedProject.id
+      ? { ...current, index_status: 'indexing' }
+      : current)
     try {
+      await updateProjectIndexStatus(
+        selectedProject.id,
+        'indexing',
+        selectedProject.last_indexed_at,
+        selectedProject.file_count,
+      )
       const result = await indexProject(selectedProject, fullReindex)
       setIndexResult(result)
       await updateProjectIndexStatus(selectedProject.id, 'ready', result.indexedAt, result.fileCount)
@@ -352,7 +486,7 @@ export function ProjectsPage({
                   <button type="button" className="retry-button" onClick={() => onActiveProjectChange(editing.id)}>
                     {activeProjectId === editing.id ? t('Active project') : t('Set active')}
                   </button>
-                  <button type="button" className="refresh-devices-button" onClick={() => void removeProject()}>{t('Delete project')}</button>
+                  <button type="button" className="refresh-devices-button project-delete-button" disabled={busy} onClick={() => void removeProject()}>{t('Delete project')}</button>
                 </div>
               </header>
               <div className="project-edit-grid">
@@ -375,6 +509,45 @@ export function ProjectsPage({
                   <button type="button" className="retry-button" disabled={busy} onClick={() => void runIndex(false)}>{t('Update index')}</button>
                   <button type="button" className="refresh-devices-button" disabled={busy} onClick={() => void runIndex(true)}>{t('Rebuild index')}</button>
                 </div>
+                {indexProgress ? (
+                  <div className="project-index-progress" role="status" aria-live="polite">
+                    <div className="project-index-progress-heading">
+                      <strong>{t({
+                        scanning: 'Scanning repository…',
+                        reading: 'Reading project files…',
+                        analyzing: 'Analyzing project files…',
+                        writing: 'Saving project index…',
+                        complete: 'Indexing complete',
+                      }[indexProgress.stage])}</strong>
+                      <span>{elapsedLabel(Math.max(
+                        indexProgress.elapsedSeconds,
+                        indexStartedAt === null ? 0 : Math.floor((progressClock - indexStartedAt) / 1000),
+                      ))}</span>
+                    </div>
+                    {indexProgress.percent === null ? (
+                      <div className="project-index-progress-track is-indeterminate"><span /></div>
+                    ) : (
+                      <div
+                        className="project-index-progress-track"
+                        role="progressbar"
+                        aria-valuemin={0}
+                        aria-valuemax={100}
+                        aria-valuenow={indexProgress.percent}
+                        aria-label={t('Approximate index progress')}
+                      >
+                        <span style={{ width: `${indexProgress.percent}%` }} />
+                      </div>
+                    )}
+                    <small>
+                      {indexProgress.stage === 'scanning'
+                        ? t('Scanning {count} paths so far…').replace('{count}', String(indexProgress.completedFiles))
+                        : indexProgress.totalFiles > 0
+                          ? t('{done} of {total} files').replace('{done}', String(indexProgress.completedFiles)).replace('{total}', String(indexProgress.totalFiles))
+                          : t('Preparing index details…')}
+                      {indexProgress.percent === null ? '' : ` · ~${indexProgress.percent}%`}
+                    </small>
+                  </div>
+                ) : null}
                 {indexResult ? (
                   <p role="status">{t('Indexed {count} files; {changed} changed and {removed} removed.')
                     .replace('{count}', String(indexResult.fileCount))
@@ -385,7 +558,12 @@ export function ProjectsPage({
 
               <section className="project-terms-panel">
                 <header><div><h3>{t('Project terms')}</h3><p>{t('Add names, acronyms, and ASR variants unique to this project.')}</p></div>
-                  <button type="button" className="refresh-devices-button" disabled={busy} onClick={() => void saveTerms()}>{t('Save terms')}</button>
+                  <div className="project-term-actions">
+                    <button type="button" className="refresh-devices-button" disabled={busy || !settings.llmModel || terms.length === 0} onClick={() => void refineTermsWithModel()}>
+                      {t(refiningTerms ? 'Reviewing terms…' : 'Review terms with local model')}
+                    </button>
+                    <button type="button" className="refresh-devices-button" disabled={busy} onClick={() => void saveTerms()}>{t('Save terms')}</button>
+                  </div>
                 </header>
                 <div className="project-term-add">
                   <label><span>{t('Term')}</span><input value={termDraft.term} onChange={(event) => setTermDraft({ ...termDraft, term: event.currentTarget.value })} /></label>

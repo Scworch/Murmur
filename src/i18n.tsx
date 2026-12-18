@@ -117,6 +117,7 @@ const russianMessages: Record<string, string> = {
   'files indexed': 'файлов в индексе',
   never: 'Не индексировался',
   ready: 'Готов',
+  indexing: 'Индексируется',
   error: 'Ошибка',
   'Set active': 'Сделать активным',
   'Delete project': 'Удалить проект',
@@ -131,11 +132,22 @@ const russianMessages: Record<string, string> = {
   'Last updated': 'Последнее обновление',
   'Update index': 'Обновить индекс',
   'Rebuild index': 'Переиндексировать полностью',
+  'Scanning repository…': 'Сканирование репозитория…',
+  'Reading project files…': 'Чтение файлов проекта…',
+  'Analyzing project files…': 'Анализ файлов проекта…',
+  'Saving project index…': 'Сохранение индекса проекта…',
+  'Indexing complete': 'Индексация завершена',
+  'Approximate index progress': 'Примерный ход индексации',
+  'Scanning {count} paths so far…': 'Просмотрено путей: {count}…',
+  '{done} of {total} files': '{done} из {total} файлов',
+  'Preparing index details…': 'Подготовка данных индекса…',
   'Indexed {count} files; {changed} changed and {removed} removed.':
     'Проиндексировано файлов: {count}; изменено: {changed}, удалено: {removed}.',
   'Project terms': 'Термины проекта',
   'Add names, acronyms, and ASR variants unique to this project.':
     'Добавляйте названия, сокращения и варианты распознавания речи для этого проекта.',
+  'Review terms with local model': 'Проверить термины локальной моделью',
+  'Reviewing terms…': 'Проверка терминов…',
   'Save terms': 'Сохранить термины',
   Term: 'Термин',
   'ASR aliases, comma-separated': 'Варианты для ASR через запятую',
@@ -169,6 +181,8 @@ const russianMessages: Record<string, string> = {
   default: 'по умолчанию',
   'Input device': 'Устройство ввода',
   'Checking input devices': 'Поиск устройств ввода',
+  'System default microphone unavailable': 'Микрофон по умолчанию недоступен',
+  'Selected microphone unavailable': 'Выбранный микрофон недоступен',
   'No input devices found': 'Устройства ввода не найдены',
   'Input devices available': 'Доступны устройства ввода',
   'Audio input': 'Аудиовход',
@@ -784,19 +798,19 @@ export function translateMessage(language: InterfaceLanguage, message: string): 
   }
 
   const pythonDownload = message.match(
-    /^Downloading Python runtime: ([\d.]+) of ([\d.]+) MiB\.$/,
+    /^Downloading Python runtime: ([\d.]+) of ([\d.]+) MB\.$/,
   )
   if (pythonDownload) {
-    return `Загрузка Python: ${pythonDownload[1]} из ${pythonDownload[2]} МиБ.`
+    return `Загрузка Python: ${pythonDownload[1]} из ${pythonDownload[2]} MB.`
   }
-  const pythonReceived = message.match(/^Downloading Python runtime: ([\d.]+) MiB received\.$/)
-  if (pythonReceived) return `Загружено Python: ${pythonReceived[1]} МиБ.`
+  const pythonReceived = message.match(/^Downloading Python runtime: ([\d.]+) MB received\.$/)
+  if (pythonReceived) return `Загружено Python: ${pythonReceived[1]} MB.`
 
   const qwenDownload = message.match(
-    /^Downloading Qwen3-ASR model: ([\d.]+) of ([\d.]+) GiB\.$/,
+    /^Downloading Qwen3-ASR model: ([\d.]+) of ([\d.]+) GB\.$/,
   )
   if (qwenDownload) {
-    return `Загрузка Qwen3-ASR: ${qwenDownload[1]} из ${qwenDownload[2]} ГиБ.`
+    return `Загрузка Qwen3-ASR: ${qwenDownload[1]} из ${qwenDownload[2]} GB.`
   }
   return message
 }

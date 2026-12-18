@@ -192,9 +192,9 @@ async fn check_llm_memory_budget(
     let budget_bytes = ram_total.saturating_mul(max_percent as u64) / 100;
     if estimated_bytes > budget_bytes {
         return Err(format!(
-            "Estimated LLM memory use ({:.1} GiB) exceeds the configured limit of {max_percent}% of system RAM ({:.1} GiB). Choose a smaller model or increase the limit.",
-            estimated_bytes as f64 / 1_073_741_824.0,
-            budget_bytes as f64 / 1_073_741_824.0
+            "Estimated LLM memory use ({:.1} GB) exceeds the configured limit of {max_percent}% of system RAM ({:.1} GB). Choose a smaller model or increase the limit.",
+            estimated_bytes as f64 / 1_000_000_000.0,
+            budget_bytes as f64 / 1_000_000_000.0
         ));
     }
     Ok(())

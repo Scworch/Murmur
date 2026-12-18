@@ -19,9 +19,9 @@ interface ElementPickerControls {
   clear: () => void
 }
 
-function megabytes(bytes: number | null): string {
+function gigabytes(bytes: number | null): string {
   if (bytes === null) return '—'
-  return `${(bytes / (1024 * 1024)).toFixed(0)} MB`
+  return `${(bytes / 1_000_000_000).toFixed(1)} GB`
 }
 
 function processCountLabel(count: number, language: 'en' | 'ru'): string {
@@ -72,7 +72,7 @@ function ProcessMemory({ label, bytes, totalBytes }: {
     <span className="resource-process-usage-item">
       {label}
       <strong data-tone={percentageTone(percent)}>
-        {bytes === null ? '—' : megabytes(bytes)}
+        {bytes === null ? '—' : gigabytes(bytes)}
         {percent === null ? '' : ` · ${percent.toFixed(1)}%`}
       </strong>
     </span>
@@ -232,9 +232,12 @@ export function ResourceStatusBar({
   const unavailable = !isDesktopApp || metrics === null
   const ramPercent = memoryPercent(metrics?.ramBytes ?? null, metrics?.ramTotalBytes ?? null)
   const vramPercent = memoryPercent(metrics?.gpuMemoryBytes ?? null, metrics?.gpuMemoryTotalBytes ?? null)
+  const vramUsage = metrics?.gpuMemoryBytes === null || metrics?.gpuMemoryBytes === undefined
+    ? `— / ${gigabytes(metrics?.gpuMemoryTotalBytes ?? null)}`
+    : `${gigabytes(metrics.gpuMemoryBytes)} / ${gigabytes(metrics.gpuMemoryTotalBytes)}`
   const gpuUsage = unavailable
     ? '—'
-    : `${metrics.gpuPercent === null ? '—' : `${metrics.gpuPercent.toFixed(1)}%`} · VRAM ${megabytes(metrics.gpuMemoryBytes)}${vramPercent === null ? '' : ` · ${vramPercent.toFixed(1)}%`}`
+    : `${metrics.gpuPercent === null ? '—' : `${metrics.gpuPercent.toFixed(1)}%`} · VRAM ${vramUsage}${vramPercent === null ? '' : ` · ${vramPercent.toFixed(1)}%`}`
   const downloadPercent = asrStatus.totalBytes
     ? Math.min(100, Math.round(asrStatus.downloadedBytes / asrStatus.totalBytes * 100))
     : null
@@ -294,7 +297,7 @@ export function ResourceStatusBar({
       </span>
       <span className="resource-status-value">
         <strong>RAM</strong>
-        <span>{unavailable ? '—' : megabytes(metrics.ramBytes)}</span>
+        <span>{unavailable ? '—' : `${gigabytes(metrics.ramBytes)} / ${gigabytes(metrics.ramTotalBytes)}`}</span>
         {!unavailable && ramPercent !== null ? (
           <strong data-tone={percentageTone(ramPercent)}>{ramPercent.toFixed(1)}%</strong>
         ) : null}

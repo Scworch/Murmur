@@ -199,7 +199,14 @@
 .project-create-panel { margin-bottom: 18px; padding: 16px; }
 .project-create-panel h2, .project-list h2, .project-workspace h2, .project-workspace h3 { margin: 0; }
 .project-create-controls { display: grid; grid-template-columns: minmax(140px, .7fr) minmax(220px, 1.5fr) auto auto; align-items: end; gap: 10px; margin-top: 12px; }
-.project-create-controls > button { width: 148px; min-height: 38px; margin: 0; white-space: nowrap; }
+.project-create-controls > button {
+  width: 148px;
+  min-height: 38px;
+  margin: 0;
+  padding: 0 10px;
+  font-size: 11px;
+  white-space: nowrap;
+}
 .project-create-controls input { height: 38px; }
 .projects-layout { display: grid; grid-template-columns: minmax(210px, .75fr) minmax(0, 2fr); align-items: start; gap: 16px; }
 .project-list { display: grid; gap: 8px; padding: 14px; }
@@ -231,6 +238,56 @@
 .project-detail-heading h2 { overflow-wrap: anywhere; }
 .project-detail-heading p { max-width: 65ch; overflow-wrap: anywhere; white-space: normal; }
 .project-header-actions, .project-index-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.project-header-actions button { min-width: 148px; min-height: 38px; margin: 0; }
+.project-index-actions button { min-width: 154px; min-height: 38px; margin: 0; }
+.project-header-actions .project-delete-button {
+  border-color: rgba(255, 116, 123, .48);
+  background: rgba(255, 116, 123, .1);
+  color: #ff9a9e;
+}
+.project-header-actions .project-delete-button:hover:not(:disabled) {
+  border-color: var(--danger);
+  background: rgba(255, 116, 123, .18);
+}
+.project-index-progress {
+  display: grid;
+  gap: 8px;
+  margin-top: 12px;
+  padding: 11px 12px;
+  border: 1px solid var(--line);
+  background: var(--surface-raised);
+}
+.project-index-progress-heading {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.project-index-progress-heading strong { color: var(--text); font-size: 11px; }
+.project-index-progress-heading span,
+.project-index-progress > small { color: var(--muted); font-size: 10px; }
+.project-index-progress-track {
+  position: relative;
+  height: 6px;
+  overflow: hidden;
+  background: var(--canvas);
+}
+.project-index-progress-track > span {
+  display: block;
+  height: 100%;
+  background: var(--accent);
+  transition: width 250ms ease;
+}
+.project-index-progress-track.is-indeterminate > span {
+  width: 34%;
+  animation: index-progress-sweep 1.4s ease-in-out infinite alternate;
+}
+@keyframes index-progress-sweep {
+  from { transform: translateX(0); }
+  to { transform: translateX(195%); }
+}
+.project-term-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .project-edit-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; padding: 15px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); }
 .project-wide-field { grid-column: 1 / -1; }
 .project-edit-grid textarea { resize: vertical; }
@@ -1301,8 +1358,10 @@
 
 .capture-start-spinner,
 .capture-overlay-spinner {
-  animation: thought-pulse 1s linear infinite;
+  animation: spinner-rotation 1s linear infinite;
 }
+
+@keyframes spinner-rotation { to { transform: rotate(360deg); } }
 
 .overlay-launch-button {
   display: inline-flex;

@@ -17,6 +17,7 @@ import {
   updateProjectTask,
 } from '../database/client'
 import { cancelThoughtGeneration, processThought } from '../commands/thought'
+import { getModelDisplayName } from '../data/modelCatalog'
 import { useInterfaceLanguage, useTranslate } from '../i18n'
 import type {
   AppSettings,
@@ -548,7 +549,7 @@ export function ThoughtsPage({
         </div>
         <div className="thought-model-badge">
           <span>{t('Local model')}</span>
-          <strong>{settings.llmModel || t('No model selected')}</strong>
+          <strong>{settings.llmModel ? getModelDisplayName(settings.llmModel) : t('No model selected')}</strong>
           {activeProject ? <small>{t('Project context')}: {activeProject.name}</small> : <small>{t('No active project context')}</small>}
         </div>
       </header>

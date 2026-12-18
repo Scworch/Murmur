@@ -5,7 +5,8 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use tauri::Emitter;
 
 const INDEX_VERSION: u32 = 1;
 const MAX_SOURCE_FILES: usize = 20_000;
@@ -160,6 +161,17 @@ pub struct ProjectIndexResult {
     pub technologies: Vec<String>,
 }
 
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProjectIndexProgress {
+    pub project_id: i64,
+    pub stage: String,
+    pub completed_files: usize,
+    pub total_files: usize,
+    pub percent: Option<u8>,
+    pub elapsed_seconds: u64,
+}
+
 fn is_sensitive_filename(name: &str) -> bool {
     name.starts_with(".env")
         || matches!(name, ".aws" | ".ssh" | ".gnupg")
@@ -233,6 +245,7 @@ struct FileEntry {
 
 #[tauri::command]
 pub async fn index_project(
+    app: tauri::AppHandle,
     project_id: i64,
     repository_path: String,
     excluded_directories: Vec<String>,
@@ -240,12 +253,55 @@ pub async fn index_project(
     full_reindex: bool,
 ) -> Result<ProjectIndexResult, String> {
     tauri::async_runtime::spawn_blocking(move || {
+        let started_at = Instant::now();
+        let progress_app = app.clone();
+        let mut last_emit = Instant::now() - Duration::from_secs(1);
+        let mut last_stage = String::new();
+        let mut report_progress = |stage: &str, completed: usize, total: usize| {
+            if stage == last_stage
+                && completed > 0
+                && last_emit.elapsed() < Duration::from_millis(300)
+            {
+                return;
+            }
+            last_stage.clear();
+            last_stage.push_str(stage);
+            last_emit = Instant::now();
+            let percent = match stage {
+                "reading" => Some(if total == 0 {
+                    65
+                } else {
+                    (completed * 65 / total).min(65) as u8
+                }),
+                "analyzing" => Some(if total == 0 {
+                    95
+                } else {
+                    (65 + completed * 30 / total).min(95) as u8
+                }),
+                "writing" => Some(98),
+                "complete" => Some(100),
+                _ => None,
+            };
+            let event = ProjectIndexProgress {
+                project_id,
+                stage: stage.to_string(),
+                completed_files: completed,
+                total_files: total,
+                percent,
+                elapsed_seconds: started_at.elapsed().as_secs(),
+            };
+            if let Err(error) = progress_app.emit("project-index-progress", event) {
+                log::warn!("Could not report project index progress: {error}");
+            }
+        };
+        report_progress("scanning", 0, 0);
         let result = index_project_inner(
             project_id,
             repository_path.clone(),
             excluded_directories,
             project_description,
             full_reindex,
+            &mut report_progress,
         );
         if let Err(error) = &result {
             if let Err(status_error) = set_index_status(&repository_path, project_id, "error") {
@@ -266,6 +322,7 @@ fn index_project_inner(
     excluded_directories: Vec<String>,
     project_description: String,
     full_reindex: bool,
+    progress: &mut dyn FnMut(&str, usize, usize),
 ) -> Result<ProjectIndexResult, String> {
     let root = PathBuf::from(repository_path)
         .canonicalize()
@@ -290,6 +347,7 @@ fn index_project_inner(
         git_snapshot
             .as_ref()
             .map(|snapshot| &snapshot.changed_files),
+        progress,
     )?;
     let current_files: BTreeMap<String, String> = analysis
         .files
@@ -311,6 +369,7 @@ fn index_project_inner(
         build_terms(&analysis, &previous.manual_terms),
         &previous.suppressed_terms,
     );
+    progress("writing", 0, 1);
     write_summary_files(
         &index_dir,
         &root,
@@ -330,6 +389,7 @@ fn index_project_inner(
     previous.manual_terms = terms.iter().filter(|term| term.manual).cloned().collect();
     previous.file_facts = analysis.file_facts.clone();
     write_json_atomic(&metadata_path, &previous)?;
+    progress("complete", 1, 1);
 
     let result = ProjectIndexResult {
         status: "ready".to_string(),
@@ -471,9 +531,11 @@ fn collect_files(
     previous: &IndexMetadata,
     full_reindex: bool,
     git_changed_files: Option<&BTreeSet<String>>,
+    progress: &mut dyn FnMut(&str, usize, usize),
 ) -> Result<Analysis, String> {
     let mut analysis = Analysis::default();
     let mut total_bytes = 0_u64;
+    let mut candidate_paths = Vec::new();
     let root_for_filter = root.to_path_buf();
     let excludes_for_filter = build_exclusion_patterns(user_excludes)?;
     let walker = ignore::WalkBuilder::new(root)
@@ -501,8 +563,15 @@ fn collect_files(
             !is_excluded_name(&name) && !excludes_for_filter.is_match(&relative)
         })
         .build();
+    let mut scanned_paths = 0;
+    let mut last_scan_report = Instant::now();
     for entry in walker {
         let entry = entry.map_err(|error| format!("Could not walk project repository: {error}"))?;
+        scanned_paths += 1;
+        if last_scan_report.elapsed() >= Duration::from_millis(300) {
+            progress("scanning", scanned_paths, 0);
+            last_scan_report = Instant::now();
+        }
         if !entry
             .file_type()
             .is_some_and(|file_type| file_type.is_file())
@@ -510,8 +579,6 @@ fn collect_files(
             continue;
         }
         let path = entry.into_path();
-        let relative = path.strip_prefix(root).map_err(|error| error.to_string())?;
-        let relative_text = relative.to_string_lossy().replace('\\', "/");
         let name = path
             .file_name()
             .unwrap_or_default()
@@ -525,17 +592,29 @@ fn collect_files(
         {
             continue;
         }
+        candidate_paths.push(path);
+        if candidate_paths.len() >= MAX_SOURCE_FILES {
+            break;
+        }
+    }
+    let total_files = candidate_paths.len();
+    progress("reading", 0, total_files);
+    for (index, path) in candidate_paths.into_iter().enumerate() {
+        let relative = path.strip_prefix(root).map_err(|error| error.to_string())?;
+        let relative_text = relative.to_string_lossy().replace('\\', "/");
         let metadata = fs::metadata(&path)
             .map_err(|error| format!("Could not inspect {}: {error}", path.display()))?;
         if metadata.len() > MAX_SOURCE_FILE_BYTES
             || total_bytes.saturating_add(metadata.len()) > MAX_TOTAL_READ_BYTES
             || analysis.files.len() >= MAX_SOURCE_FILES
         {
+            progress("reading", index + 1, total_files);
             continue;
         }
         let bytes = fs::read(&path)
             .map_err(|error| format!("Could not read {}: {error}", path.display()))?;
         if bytes.contains(&0) || std::str::from_utf8(&bytes).is_err() {
+            progress("reading", index + 1, total_files);
             continue;
         }
         total_bytes += bytes.len() as u64;
@@ -551,8 +630,16 @@ fn collect_files(
             hash,
             extension,
         });
+        progress("reading", index + 1, total_files);
     }
-    analyze_project(&mut analysis, previous, full_reindex, git_changed_files);
+    progress("analyzing", 0, analysis.files.len());
+    analyze_project(
+        &mut analysis,
+        previous,
+        full_reindex,
+        git_changed_files,
+        progress,
+    );
     Ok(analysis)
 }
 
@@ -604,8 +691,10 @@ fn analyze_project(
     previous: &IndexMetadata,
     full_reindex: bool,
     git_changed_files: Option<&BTreeSet<String>>,
+    progress: &mut dyn FnMut(&str, usize, usize),
 ) {
-    for file in &analysis.files {
+    let total_files = analysis.files.len();
+    for (index, file) in analysis.files.iter().enumerate() {
         let fact = if !full_reindex
             && !git_changed_files.is_some_and(|changed| changed.contains(&file.relative))
             && previous.files.get(&file.relative) == Some(&file.hash)
@@ -637,6 +726,7 @@ fn analyze_project(
             .file_facts
             .insert(file.relative.clone(), fact.clone());
         analysis.relations.entry(module.clone()).or_default();
+        progress("analyzing", index + 1, total_files);
     }
     let modules: Vec<String> = analysis.modules.keys().cloned().collect();
     for (module, fact) in &analysis.file_facts {
@@ -1086,12 +1176,14 @@ mod tests {
         fs::write(root.join("README.md"), "# Visible documentation").unwrap();
         fs::write(root.join("generated\\excluded.rs"), "pub fn hidden() {}").unwrap();
 
+        let mut no_progress = |_: &str, _: usize, _: usize| {};
         let analysis = collect_files(
             &root,
             &["generated".to_string()],
             &IndexMetadata::default(),
             true,
             None,
+            &mut no_progress,
         )
         .unwrap();
         let paths: BTreeSet<String> = analysis
@@ -1111,6 +1203,7 @@ mod tests {
             vec!["generated".to_string()],
             "Example repository description.".to_string(),
             true,
+            &mut no_progress,
         )
         .unwrap();
         assert_eq!(first.file_count, 2);
@@ -1121,6 +1214,7 @@ mod tests {
             vec!["generated".to_string()],
             String::new(),
             true,
+            &mut no_progress,
         )
         .unwrap();
         assert!(
@@ -1140,6 +1234,7 @@ mod tests {
             vec!["generated".to_string()],
             "Example repository description.".to_string(),
             false,
+            &mut no_progress,
         )
         .unwrap();
         assert_eq!(update.changed_files, 1);

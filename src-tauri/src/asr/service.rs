@@ -884,9 +884,9 @@ fn ensure_model_download_space(
     let required = model_size.saturating_add(512 * 1024 * 1024);
     if available < required {
         return Err(format!(
-            "Not enough free space for the model: need {:.1} GiB including a safety margin; {:.1} GiB is available.",
-            required as f64 / 1_073_741_824.0,
-            available as f64 / 1_073_741_824.0
+            "Not enough free space for the model: need {:.1} GB including a safety margin; {:.1} GB is available.",
+            required as f64 / 1_000_000_000.0,
+            available as f64 / 1_000_000_000.0
         ));
     }
     Ok(())
@@ -1057,9 +1057,9 @@ fn run_worker(
                                             received.min(QWEN_MODEL_SIZE_BYTES);
                                         current.total_bytes = Some(QWEN_MODEL_SIZE_BYTES);
                                         current.detail = format!(
-                                            "Downloading Qwen3-ASR model: {:.1} of {:.1} GiB.",
-                                            current.downloaded_bytes as f64 / 1_073_741_824.0,
-                                            QWEN_MODEL_SIZE_BYTES as f64 / 1_073_741_824.0
+                                            "Downloading Qwen3-ASR model: {:.1} of {:.1} GB.",
+                                            current.downloaded_bytes as f64 / 1_000_000_000.0,
+                                            QWEN_MODEL_SIZE_BYTES as f64 / 1_000_000_000.0
                                         );
                                     });
                                 }
@@ -1216,9 +1216,9 @@ fn update_download_progress(status: &Arc<Mutex<AsrStatus>>, app: &AppHandle, rec
         current.downloaded_bytes = received;
         current.total_bytes = Some(MODEL_SIZE_BYTES);
         current.detail = format!(
-            "Downloading Whisper model: {:.1} of {:.1} GiB.",
-            received as f64 / 1_073_741_824.0,
-            MODEL_SIZE_BYTES as f64 / 1_073_741_824.0
+            "Downloading Whisper model: {:.1} of {:.1} GB.",
+            received as f64 / 1_000_000_000.0,
+            MODEL_SIZE_BYTES as f64 / 1_000_000_000.0
         );
     });
 }

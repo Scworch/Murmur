@@ -4,7 +4,7 @@ import { getModelDisplayName } from '../data/modelCatalog'
 import { useEffect, useState } from 'react'
 import { listProjects, listThoughtRecords } from '../database/client'
 import { StatusChip, type StatusTone } from '../components/StatusChip'
-import { useInterfaceLanguage, useTranslate } from '../i18n'
+import { useTranslate } from '../i18n'
 import type {
   AudioDevice,
   AudioMeter,
@@ -37,6 +37,7 @@ interface HomePageProps {
   audioError: string | null
   audioDeviceStatus: LoadStatus
   audioDevices: AudioDevice[]
+  microphone: AppSettings['microphone']
   onStartCapture: () => Promise<void>
   onStopCapture: () => Promise<void>
   captureStarting: boolean
@@ -68,10 +69,11 @@ function loadTone(status: LoadStatus): StatusTone {
   }
 }
 
-function audioTone(status: AudioStatus, deviceStatus: LoadStatus): StatusTone {
+function audioTone(status: AudioStatus, deviceStatus: LoadStatus, microphoneSelected: boolean): StatusTone {
   if (status.state === 'capturing') return 'ready'
   if (status.state === 'starting' || deviceStatus === 'loading') return 'loading'
   if (status.state === 'error' || deviceStatus === 'error') return 'error'
+  if (microphoneSelected) return 'ready'
   if (deviceStatus === 'ready') return 'warning'
   return 'muted'
 }
@@ -120,6 +122,7 @@ export function HomePage({
   audioError,
   audioDeviceStatus,
   audioDevices,
+  microphone,
   onStartCapture,
   onStopCapture,
   captureStarting,
@@ -133,7 +136,6 @@ export function HomePage({
   onOpenThoughts,
 }: HomePageProps) {
   const t = useTranslate()
-  const language = useInterfaceLanguage()
   const [projects, setProjects] = useState<ProjectRecord[]>([])
   const [latestThought, setLatestThought] = useState<ThoughtRecord | null>(null)
   useEffect(() => {
@@ -155,23 +157,25 @@ export function HomePage({
     }
   }, [activeProjectId, isDesktopApp])
   const capturing = audioStatus.state === 'capturing'
+  const selectedMicrophone = microphone === 'default'
+    ? audioDevices.find((device) => device.isDefault)
+    : audioDevices.find((device) => device.id === microphone)
   const microphoneDetail = capturing
     ? `${audioStatus.deviceName ?? t('Microphone')} · ${audioStatus.inputSampleRate ?? 0} Hz`
     : audioStatus.state === 'error'
       ? t(audioStatus.detail)
       : audioDeviceStatus === 'loading'
         ? t('Checking input devices')
-        : audioDevices.length > 0
-          ? language === 'ru'
-            ? `Доступно ${audioDevices.length} ${audioDevices.length === 1 ? 'устройство ввода' : 'устройств ввода'}`
-            : `${audioDevices.length} input device${audioDevices.length === 1 ? '' : 's'} available`
-          : isDesktopApp
-            ? t('No input devices found')
-            : t('Desktop app required')
+        : selectedMicrophone?.name
+          ?? (!isDesktopApp
+            ? t('Desktop app required')
+            : microphone === 'default'
+              ? t('System default microphone unavailable')
+              : t('Selected microphone unavailable'))
   const asrDetail = asrStatusState === 'loading' ? t('Checking local ASR runtime') : t(asrStatus.detail)
   const asrLabel = asrStatus.provider === 'qwen3' ? 'Qwen3-ASR' : 'Whisper ASR'
   const databaseTone = loadTone(databaseStatus)
-  const micTone = audioTone(audioStatus, audioDeviceStatus)
+  const micTone = audioTone(audioStatus, audioDeviceStatus, selectedMicrophone !== undefined)
   const asrTone: StatusTone = asrStatusState === 'loading'
     ? 'loading'
     : asrStatusState === 'error' || asrStatus.state === 'error'
@@ -368,7 +372,7 @@ export function HomePage({
               className="overlay-launch-button"
               disabled={!isDesktopApp}
               onClick={() => { void onOpenCaptureOverlay() }}
-              title={t('Show the always-on-top capture control')}
+              title={t('Toggle the always-on-top capture control')}
             >
               {t('Overlay')}
             </button>

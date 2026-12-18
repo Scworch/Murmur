@@ -272,7 +272,7 @@ export interface ProjectRecord {
   repository_path: string
   description: string
   excluded_directories: string[]
-  index_status: 'never' | 'ready' | 'error'
+  index_status: 'never' | 'indexing' | 'ready' | 'error'
   last_indexed_at: string | null
   file_count: number
   created_at: string
@@ -295,6 +295,15 @@ export interface ProjectIndexResult {
   terms: ProjectTerm[]
   languages: string[]
   technologies: string[]
+}
+
+export interface ProjectIndexProgress {
+  projectId: number
+  stage: 'scanning' | 'reading' | 'analyzing' | 'writing' | 'complete'
+  completedFiles: number
+  totalFiles: number
+  percent: number | null
+  elapsedSeconds: number
 }
 
 export interface SessionTranscriptSegment {

@@ -204,18 +204,6 @@ export function useElementPicker(page: Page, language: InterfaceLanguage) {
 
   useEffect(() => {
     let frame = 0
-    const blockedKeys = new Set([
-      'Tab',
-      'Enter',
-      ' ',
-      'Space',
-      'ArrowUp',
-      'ArrowDown',
-      'ArrowLeft',
-      'ArrowRight',
-      'Home',
-      'End',
-    ])
     const refreshAtPointer = () => {
       if (frame) return
       frame = window.requestAnimationFrame(() => {
@@ -225,29 +213,15 @@ export function useElementPicker(page: Page, language: InterfaceLanguage) {
       })
     }
     const onKeyDown = (event: KeyboardEvent) => {
-      if (active && event.key === 'Escape') {
-        event.preventDefault()
-        event.stopPropagation()
-        pointerPosition.current = null
-        setActive(false)
-        setHovered(null)
-        return
-      }
-
-      if (blockedKeys.has(event.key) || event.code === 'Space') {
-        event.preventDefault()
-        event.stopPropagation()
-      }
-    }
-    const onKeyUp = (event: KeyboardEvent) => {
-      if (event.key === ' ' || event.code === 'Space') {
-        event.preventDefault()
-        event.stopPropagation()
-      }
+      if (!active || event.key !== 'Escape') return
+      event.preventDefault()
+      event.stopPropagation()
+      pointerPosition.current = null
+      setActive(false)
+      setHovered(null)
     }
 
     window.addEventListener('keydown', onKeyDown, true)
-    window.addEventListener('keyup', onKeyUp, true)
     if (active) {
       window.addEventListener('scroll', refreshAtPointer, true)
       window.addEventListener('resize', refreshAtPointer)
@@ -259,7 +233,6 @@ export function useElementPicker(page: Page, language: InterfaceLanguage) {
 
     return () => {
       window.removeEventListener('keydown', onKeyDown, true)
-      window.removeEventListener('keyup', onKeyUp, true)
       if (active) {
         window.removeEventListener('scroll', refreshAtPointer, true)
         window.removeEventListener('resize', refreshAtPointer)

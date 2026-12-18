@@ -33,12 +33,17 @@ interface LlmSettingsSectionProps {
   isDesktopApp: boolean
   settings: AppSettings
   onSettingsChange: (updates: Partial<AppSettings>) => void
+  gpuMemoryTotalBytes: number | null
 }
 
 function bytesLabel(bytes: number): string {
-  if (bytes >= 1_073_741_824) return `${(bytes / 1_073_741_824).toFixed(1)} GiB`
-  if (bytes >= 1_048_576) return `${(bytes / 1_048_576).toFixed(0)} MiB`
+  if (bytes >= 1_000_000_000) return `${(bytes / 1_000_000_000).toFixed(1)} GB`
+  if (bytes >= 1_000_000) return `${(bytes / 1_000_000).toFixed(0)} MB`
   return `${bytes} B`
+}
+
+function catalogMemoryLabel(gibibytes: number): string {
+  return `${(gibibytes * 1.073741824).toFixed(1)} GB`
 }
 
 function modelStorageType(model: LlmModel): string {
@@ -51,6 +56,7 @@ export function LlmSettingsSection({
   isDesktopApp,
   settings,
   onSettingsChange,
+  gpuMemoryTotalBytes,
 }: LlmSettingsSectionProps) {
   const t = useTranslate()
   const [discovery, setDiscovery] = useState<{
@@ -541,8 +547,8 @@ export function LlmSettingsSection({
                     : 'LLM active')}</strong>
               </div>
               <div><span>{t('Operation queue')}</span><strong>{modelManagerStatus.queueLength}</strong></div>
-              <div><span>{t('Available RAM')}</span><strong>{bytesLabel(modelManagerStatus.ramAvailableBytes)}</strong></div>
-              <div><span>{t('GPU memory')}</span><strong>{modelManagerStatus.gpuMemoryDetected ? t('Detected') : t('Unavailable')}</strong></div>
+              <div><span>{t('Available RAM')}</span><strong>{bytesLabel(modelManagerStatus.ramAvailableBytes)} / {bytesLabel(modelManagerStatus.ramTotalBytes)}</strong></div>
+              <div><span>{t('GPU memory')}</span><strong>{gpuMemoryTotalBytes ? bytesLabel(gpuMemoryTotalBytes) : t('Unavailable')}</strong></div>
               <small>{t(modelManagerStatus.detail)}</small>
             </div>
           ) : null}
@@ -653,7 +659,7 @@ export function LlmSettingsSection({
                           <span className={`model-install-state${isOllamaInstalled || isGgufInstalled ? ' is-installed' : ''}`}>
                             {t(isOllamaInstalled || isGgufInstalled ? 'Installed' : 'Not installed')}
                           </span>
-                          <span className="llm-catalog-memory">~{model.estimatedMemoryGiB.toFixed(1)} GiB</span>
+                          <span className="llm-catalog-memory">~{catalogMemoryLabel(model.estimatedMemoryGiB)}</span>
                         </div>
                         <h3>{t(model.name)}</h3>
                         <p>{t(model.purpose)}</p>
@@ -662,8 +668,8 @@ export function LlmSettingsSection({
                           <div><dt>{t('Quantization')}</dt><dd>{model.quantization}</dd></div>
                           <div><dt>{t('Weights')}</dt><dd>{bytesLabel(model.weightBytes)}</dd></div>
                           <div><dt>{t('Suggested context')}</dt><dd>{model.recommendedContext.toLocaleString()}</dd></div>
-                          <div><dt>{t('KV cache')}</dt><dd>~{model.kvCacheGiB.toFixed(1)} GiB</dd></div>
-                          <div><dt>{t('Runtime overhead')}</dt><dd>~{model.runtimeGiB.toFixed(1)} GiB</dd></div>
+                          <div><dt>{t('KV cache')}</dt><dd>~{catalogMemoryLabel(model.kvCacheGiB)}</dd></div>
+                          <div><dt>{t('Runtime overhead')}</dt><dd>~{catalogMemoryLabel(model.runtimeGiB)}</dd></div>
                         </dl>
                         <div className="llm-catalog-actions">
                           {isOllamaInstalled ? (

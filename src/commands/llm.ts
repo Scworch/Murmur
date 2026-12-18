@@ -5,6 +5,7 @@ import type {
   LlmDownloadProgress,
   LlmModelRuntimeStatus,
   LlmProviderKind,
+  LlmGenerationOptions,
   ModelStorageStatus,
   RuntimeInstallStatus,
 } from '../types'
@@ -31,6 +32,17 @@ export async function getLlmModelDetails(
 ): Promise<unknown> {
   assertDesktopApp()
   return invoke('get_llm_model_details', { provider, endpoint, model })
+}
+
+export async function generateLlmText(
+  provider: LlmProviderKind,
+  endpoint: string,
+  model: string,
+  prompt: string,
+  options: LlmGenerationOptions,
+): Promise<string> {
+  assertDesktopApp()
+  return invoke<string>('generate_llm_text', { provider, endpoint, model, prompt, options })
 }
 
 export async function getLlmModelRuntimeStatus(

@@ -133,9 +133,9 @@ pub fn download_catalog_model(
     let required_bytes = expected_size.saturating_add(512 * 1024 * 1024);
     if free_bytes < required_bytes {
         return Err(format!(
-            "Not enough free space for {filename}: need {:.1} GiB including a safety margin; {:.1} GiB is available.",
-            required_bytes as f64 / 1_073_741_824.0,
-            free_bytes as f64 / 1_073_741_824.0
+            "Not enough free space for {filename}: need {:.1} GB including a safety margin; {:.1} GB is available.",
+            required_bytes as f64 / 1_000_000_000.0,
+            free_bytes as f64 / 1_000_000_000.0
         ));
     }
 

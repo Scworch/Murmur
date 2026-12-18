@@ -50,6 +50,7 @@ interface SettingsPageProps {
   onUnloadAsrModel: () => Promise<void>
   onSelectAsrProvider: (provider: AsrProviderKind) => void
   onCancelAsrModelDownload: () => Promise<void>
+  gpuMemoryTotalBytes: number | null
 }
 
 function loadTone(status: LoadStatus): StatusTone {
@@ -138,6 +139,7 @@ export function SettingsPage({
   onUnloadAsrModel,
   onSelectAsrProvider,
   onCancelAsrModelDownload,
+  gpuMemoryTotalBytes,
 }: SettingsPageProps) {
   const t = useTranslate()
   const [startupError, setStartupError] = useState<string | null>(null)
@@ -211,11 +213,11 @@ export function SettingsPage({
     ? Math.min(100, Math.round(asrStatus.downloadedBytes / asrStatus.totalBytes * 100))
     : 0
   const modelSize = asrCapabilities
-    ? `${(asrCapabilities.modelSizeBytes / 1_073_741_824).toFixed(2)} GiB`
-    : asrStatus.provider === 'qwen3' ? '4.37 GiB' : '1.51 GiB'
+    ? `${(asrCapabilities.modelSizeBytes / 1_000_000_000).toFixed(2)} GB`
+    : asrStatus.provider === 'qwen3' ? '4.69 GB' : '1.62 GB'
   const modelSizeLabel = t('about {size}').replace('{size}', modelSize)
   const freeStorageLabel = asrStorageStatus
-    ? `${(asrStorageStatus.freeBytes / 1_073_741_824).toFixed(1)} GiB`
+    ? `${(asrStorageStatus.freeBytes / 1_000_000_000).toFixed(1)} GB`
     : t('Checking…')
   const modelInstallLabel = asrStatus.state === 'downloading'
     ? 'Downloading…'
@@ -583,6 +585,7 @@ export function SettingsPage({
             isDesktopApp={isDesktopApp}
             settings={settings}
             onSettingsChange={onSettingsChange}
+            gpuMemoryTotalBytes={gpuMemoryTotalBytes}
           />
         </div>
 
