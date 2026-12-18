@@ -133,6 +133,42 @@ fn get_build_info() -> Result<BuildInfo, String> {
 }
 
 #[tauri::command]
+fn open_capture_overlay(app: tauri::AppHandle) -> Result<(), String> {
+    if let Some(window) = app.get_webview_window("capture-overlay") {
+        window
+            .set_always_on_top(true)
+            .map_err(|error| format!("Could not pin the capture overlay: {error}"))?;
+        return window
+            .show()
+            .map_err(|error| format!("Could not show the capture overlay: {error}"));
+    }
+
+    tauri::WebviewWindowBuilder::new(
+        &app,
+        "capture-overlay",
+        tauri::WebviewUrl::App("index.html?capture-overlay=1".into()),
+    )
+    .title("Murmur Capture")
+    .inner_size(320.0, 100.0)
+    .min_inner_size(280.0, 88.0)
+    .max_inner_size(420.0, 140.0)
+    .resizable(false)
+    .decorations(false)
+    .always_on_top(true)
+    .skip_taskbar(true)
+    .build()
+    .map(|_| ())
+    .map_err(|error| format!("Could not create the capture overlay: {error}"))
+}
+
+#[tauri::command]
+fn close_capture_overlay(window: tauri::WebviewWindow) -> Result<(), String> {
+    window
+        .close()
+        .map_err(|error| format!("Could not close the capture overlay: {error}"))
+}
+
+#[tauri::command]
 fn get_runtime_status(
     status: tauri::State<'_, RuntimeStatus>,
     audio: tauri::State<'_, audio::AudioService>,
@@ -472,7 +508,9 @@ pub fn run() {
             resource_manager::set_model_manager_active,
             configure_window_behavior,
             set_start_with_windows,
-            get_start_with_windows
+            get_start_with_windows,
+            open_capture_overlay,
+            close_capture_overlay
         ])
         .setup(|app| {
             use tauri::WindowEvent;

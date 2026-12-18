@@ -9,6 +9,7 @@ import type {
 } from '../types'
 import type { LlmProgressPayload } from '../commands/llm'
 import { useInterfaceLanguage, useTranslate } from '../i18n'
+import { getModelDisplayName } from '../data/modelCatalog'
 
 interface ElementPickerControls {
   active: boolean
@@ -223,7 +224,7 @@ export function ResourceStatusBar({
   elementPicker: ElementPickerControls
   asrStatus: AsrStatus
   onCancelAsrDownload: () => Promise<void>
-  llmDownloadProgress: LlmProgressPayload | null
+  llmDownloadProgress: Record<string, LlmProgressPayload>
   runtimeInstallProgress: RuntimeInstallProgress | null
 }) {
   const t = useTranslate()
@@ -237,27 +238,44 @@ export function ResourceStatusBar({
   const downloadPercent = asrStatus.totalBytes
     ? Math.min(100, Math.round(asrStatus.downloadedBytes / asrStatus.totalBytes * 100))
     : null
-  const llmProgress = llmDownloadProgress?.progress
-  const llmTotal = typeof llmProgress?.total === 'number' ? llmProgress.total : null
-  const llmCompleted = typeof llmProgress?.completed === 'number' ? llmProgress.completed : null
-  const llmPercent = llmTotal && llmCompleted !== null
-    ? Math.min(100, Math.round(llmCompleted / llmTotal * 100))
-    : null
   const runtimePercent = runtimeInstallProgress?.total
     ? Math.min(100, Math.round(runtimeInstallProgress.completed / runtimeInstallProgress.total * 100))
     : null
-  const downloadLabel = asrStatus.state === 'downloading'
-    ? asrStatus.provider === 'qwen3' ? t('Qwen3-ASR') : t('Whisper')
-    : runtimeInstallProgress && runtimeInstallProgress.status !== 'installed' && runtimeInstallProgress.status !== 'error'
-      ? runtimeInstallProgress.provider === 'ollama' ? t('Installing Ollama') : t('Installing llama.cpp')
-      : llmDownloadProgress
-        ? `${llmDownloadProgress.model} · ${llmDownloadProgress.provider === 'ollama' ? 'Ollama' : 'GGUF'}`
-        : null
-  const currentPercent = asrStatus.state === 'downloading'
-    ? downloadPercent
-    : runtimeInstallProgress && runtimeInstallProgress.status !== 'installed' && runtimeInstallProgress.status !== 'error'
-      ? runtimePercent
-      : llmPercent
+  const downloadActivities: Array<{
+    key: string
+    label: string
+    percent: number | null
+    status?: string
+    cancelAsr?: boolean
+  }> = []
+  if (asrStatus.state === 'downloading') {
+    downloadActivities.push({
+      key: 'asr',
+      label: asrStatus.provider === 'qwen3' ? t('Qwen3-ASR') : t('Whisper'),
+      percent: downloadPercent,
+      cancelAsr: true,
+    })
+  }
+  if (runtimeInstallProgress && !['installed', 'error'].includes(runtimeInstallProgress.status)) {
+    downloadActivities.push({
+      key: `runtime:${runtimeInstallProgress.provider}`,
+      label: runtimeInstallProgress.provider === 'ollama' ? t('Installing Ollama') : t('Installing llama.cpp'),
+      percent: runtimePercent,
+    })
+  }
+  Object.entries(llmDownloadProgress).forEach(([key, payload]) => {
+    const progress = payload.progress
+    const total = typeof progress.total === 'number' ? progress.total : null
+    const completed = typeof progress.completed === 'number' ? progress.completed : null
+    downloadActivities.push({
+      key,
+      label: `${getModelDisplayName(payload.model)} · ${payload.provider === 'ollama' ? 'Ollama' : 'GGUF'}`,
+      percent: total && completed !== null
+        ? Math.min(100, Math.round(completed / total * 100))
+        : null,
+      status: progress.status,
+    })
+  })
 
   return (
     <footer
@@ -281,22 +299,32 @@ export function ResourceStatusBar({
           <strong data-tone={percentageTone(ramPercent)}>{ramPercent.toFixed(1)}%</strong>
         ) : null}
       </span>
-      {downloadLabel ? (
-        <div className="resource-status-download" role="status" data-debug-name="Status bar / Download activity">
-          <span className="download-activity-dot" aria-hidden="true" />
-          <strong title={downloadLabel}>{downloadLabel}</strong>
-          <span>{currentPercent === null ? t(asrStatus.state === 'downloading' ? 'Preparing model…' : 'In progress') : `${currentPercent}%`}</span>
-          {asrStatus.state === 'downloading' ? (
-            <button
-              type="button"
-              aria-label={t('Cancel download')}
-              title={t('Cancel download')}
-              onClick={() => { void onCancelAsrDownload().catch(() => undefined) }}
-              data-debug-name="Status bar / ASR model download / Cancel"
-            >
-              <X size={12} aria-hidden="true" />
-            </button>
-          ) : null}
+      {downloadActivities.length > 0 ? (
+        <div className="resource-status-downloads" role="status" aria-label={t('Download activity')} data-debug-name="Status bar / Download activity">
+          {downloadActivities.map((activity) => (
+            <div className="resource-status-download" key={activity.key}>
+              <span className="download-activity-dot" aria-hidden="true" />
+              <strong title={activity.label}>{activity.label}</strong>
+              <span>
+                {activity.status === 'error'
+                  ? t('Download failed')
+                  : activity.status === 'completed'
+                    ? t('Completed')
+                    : activity.percent === null ? t('In progress') : `${activity.percent}%`}
+              </span>
+              {activity.cancelAsr ? (
+                <button
+                  type="button"
+                  aria-label={t('Cancel download')}
+                  title={t('Cancel download')}
+                  onClick={() => { void onCancelAsrDownload().catch(() => undefined) }}
+                  data-debug-name="Status bar / ASR model download / Cancel"
+                >
+                  <X size={12} aria-hidden="true" />
+                </button>
+              ) : null}
+            </div>
+          ))}
         </div>
       ) : null}
       <div

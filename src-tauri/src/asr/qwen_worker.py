@@ -43,11 +43,9 @@ def _load_model(request):
     torch.set_num_threads(min(8, os.cpu_count() or 1))
     requested = request.get("backend", "auto")
     cuda_available = torch.cuda.is_available()
-    if requested == "cuda" and not cuda_available:
-        raise RuntimeError("CUDA was requested, but the Qwen PyTorch runtime cannot access CUDA.")
-    use_cuda = requested == "cuda" or (requested == "auto" and cuda_available)
     if requested not in ("auto", "cuda", "cpu"):
         raise ValueError("Unsupported compute backend.")
+    use_cuda = requested in ("auto", "cuda") and cuda_available
 
     def create_model(cuda):
         device = "cuda:0" if cuda else "cpu"
@@ -70,8 +68,6 @@ def _load_model(request):
             _model = None
             gc.collect()
             torch.cuda.empty_cache()
-            if requested == "cuda":
-                raise
             _model = create_model(False)
             _actual_backend = "cpu"
             _torch = torch
@@ -84,9 +80,12 @@ def _load_model(request):
 
     _torch = torch
     _actual_backend = "cuda" if use_cuda else "cpu"
+    detail = "Qwen3-ASR loaded on " + _actual_backend.upper() + "."
+    if requested == "cuda" and not cuda_available:
+        detail = "CUDA was requested but is unavailable in this PyTorch runtime; loaded on CPU instead."
     return {
         "backend": _actual_backend,
-        "detail": "Qwen3-ASR loaded on " + _actual_backend.upper() + ".",
+        "detail": detail,
     }
 
 

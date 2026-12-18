@@ -1,4 +1,6 @@
 import { Icon } from '../components/Icon'
+import { LoaderCircle } from 'lucide-react'
+import { getModelDisplayName } from '../data/modelCatalog'
 import { useEffect, useState } from 'react'
 import { listProjects, listThoughtRecords } from '../database/client'
 import { StatusChip, type StatusTone } from '../components/StatusChip'
@@ -37,6 +39,8 @@ interface HomePageProps {
   audioDevices: AudioDevice[]
   onStartCapture: () => Promise<void>
   onStopCapture: () => Promise<void>
+  captureStarting: boolean
+  onOpenCaptureOverlay: () => Promise<void>
   recordingMode: AppSettings['recordingMode']
   asrProvider: AsrProviderKind
   onRecordingModeChange: (mode: AppSettings['recordingMode']) => void
@@ -118,6 +122,8 @@ export function HomePage({
   audioDevices,
   onStartCapture,
   onStopCapture,
+  captureStarting,
+  onOpenCaptureOverlay,
   recordingMode,
   asrProvider,
   onRecordingModeChange,
@@ -343,13 +349,28 @@ export function HomePage({
             <button
               type="button"
               className={`record-button${capturing ? ' is-recording' : ''}`}
-              disabled={!capturing && !canStart}
+              disabled={captureStarting || (!capturing && !canStart)}
               onClick={toggleCapture}
               title={t(capturing ? 'Stop microphone capture' : 'Start microphone capture')}
               data-debug-name="Page / Home / Capture control"
             >
-              <Icon name={capturing ? 'stop' : 'record'} size={18} />
-              <span>{t(capturing ? 'Stop capture' : 'Start capture')}</span>
+              {captureStarting
+                ? <LoaderCircle className="capture-start-spinner" size={18} aria-hidden="true" />
+                : <Icon name={capturing ? 'stop' : 'record'} size={18} />}
+              <span>
+                {captureStarting
+                  ? t(asrStatus.state === 'loading' ? 'Loading speech model…' : 'Preparing capture…')
+                  : t(capturing ? 'Stop capture' : 'Start capture')}
+              </span>
+            </button>
+            <button
+              type="button"
+              className="overlay-launch-button"
+              disabled={!isDesktopApp}
+              onClick={() => { void onOpenCaptureOverlay() }}
+              title={t('Show the always-on-top capture control')}
+            >
+              {t('Overlay')}
             </button>
             <div className="record-options">
               <label>
@@ -380,7 +401,7 @@ export function HomePage({
               </label>
             </div>
             <div className="record-meta">
-              <strong>{t(capturing ? 'Capture active' : canStart ? 'Ready to capture' : 'Input unavailable')}</strong>
+              <strong>{t(captureStarting ? 'Preparing capture' : capturing ? 'Capture active' : canStart ? 'Ready to capture' : 'Input unavailable')}</strong>
               <span>
                 {capturing
                   ? t('Audio remains local and is not written to disk.')
@@ -476,7 +497,7 @@ export function HomePage({
               />
               <WatchRow
                 label={t('Language model')}
-                value={`${llmModel || t('No model selected')} · ${t(llmModelLabel)}`}
+                value={`${llmModel ? getModelDisplayName(llmModel) : t('No model selected')} · ${t(llmModelLabel)}`}
                 tone={modelManagerStatus?.activeModel === 'llm' || llmModelStatus?.loaded ? 'ready' : 'muted'}
               />
             </dl>

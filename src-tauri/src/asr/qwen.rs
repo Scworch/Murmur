@@ -140,10 +140,12 @@ impl QwenProvider {
 
         let mut check_command = Command::new(&python);
         self.report_progress("Checking installed Qwen runtime packages.");
+        let require_cuda = cuda_driver_available();
         check_command.args([
-                "-c",
-                "import importlib.util; print(int(importlib.util.find_spec('qwen_asr') is not None and importlib.util.find_spec('torch') is not None))",
-            ]);
+            "-c",
+            "import importlib.util,sys; q=importlib.util.find_spec('qwen_asr') is not None; t=importlib.util.find_spec('torch') is not None; cuda=t and __import__('torch').version.cuda is not None; print(int(q and t and (sys.argv[1] != '1' or cuda)))",
+            if require_cuda { "1" } else { "0" },
+        ]);
         let installed = run_process(&mut check_command, &self.shutdown_requested)?;
         if installed.status.success() && String::from_utf8_lossy(&installed.stdout).trim() == "1" {
             return Ok(());
@@ -181,7 +183,11 @@ impl QwenProvider {
             "Installing the CPU PyTorch runtime."
         });
         let mut torch_command = Command::new(&python);
-        torch_command.args(["-m", "pip", "install", "torch", "--index-url", torch_index]);
+        torch_command.args(["-m", "pip", "install"]);
+        if torch_index == CUDA_TORCH_INDEX {
+            torch_command.args(["--upgrade", "--force-reinstall"]);
+        }
+        torch_command.args(["torch", "--index-url", torch_index]);
         let progress_callback = self.progress_callback.clone();
         let torch_output =
             run_process_with_progress(&mut torch_command, &self.shutdown_requested, |elapsed| {

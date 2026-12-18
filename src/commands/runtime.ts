@@ -34,3 +34,13 @@ export async function setStartWithWindows(enabled: boolean): Promise<boolean> {
   if (!isTauri()) throw new Error('Startup settings are available only in the Murmur desktop app.')
   return invoke<boolean>('set_start_with_windows', { enabled })
 }
+
+export async function openCaptureOverlay(): Promise<void> {
+  if (!isTauri()) throw new Error('The capture overlay is available only in the Murmur desktop app.')
+  await invoke('open_capture_overlay')
+}
+
+export async function closeCaptureOverlay(): Promise<void> {
+  if (!isTauri()) throw new Error('The capture overlay is available only in the Murmur desktop app.')
+  await invoke('close_capture_overlay')
+}

@@ -15,7 +15,7 @@
 - Uses the official `qwen-asr==0.0.6` package and Python 3.12. If no valid developer override or app-local interpreter exists, Murmur downloads and verifies an app-local standalone Python archive, then creates a virtual environment.
 - The standalone runtime archive download permits up to ten minutes without receiving a body chunk, so slow or temporarily stalled connections do not fail at the previous 30-second limit.
 - Runtime setup and model download publish the active phase and elapsed install time in the ASR status; the model is marked unavailable only after an operation actually fails.
-- Installs PyTorch from the CPU wheel index or CUDA 12.8 wheel index according to detected driver availability. A failed CUDA installation or load may fall back to CPU.
+- Installs PyTorch from the CPU wheel index or CUDA 12.8 wheel index according to detected driver availability. Existing CPU-only PyTorch installs are replaced when a CUDA runtime is detected. If CUDA still cannot initialize, the worker clearly reports that it loaded Qwen on CPU instead.
 - Downloads `Qwen/Qwen3-ASR-1.7B` at revision `7278e1e70fe206f11671096ffdd38061171dd6e5`.
 - Model weights are about 4,698,521,512 bytes. Both safetensors shards are checked against pinned SHA-256 digests after download.
 - Python, packages, and runtime cache are stored under the user's local application data directory. Model weights use the configured ASR model directory.
@@ -32,7 +32,7 @@ Settings shows the current ASR storage root and free space. **Choose directory**
 
 Murmur runs ASR operations on worker threads and keeps model download and inference away from the microphone callback and UI thread. By default, the model manager unloads one heavy model before starting another. Explicit simultaneous loading may exceed available VRAM or RAM and is not guaranteed to work.
 
-CUDA availability is not equivalent to compatibility: driver version, CUDA runtime, cuBLAS libraries, PyTorch wheel, model backend, context, and available memory all matter. If CUDA fails, choose **Automatic** or **CPU**. CPU recognition is slower and can use substantial system RAM.
+CUDA availability is not equivalent to compatibility: driver version, CUDA runtime, cuBLAS libraries, PyTorch wheel, model backend, context, and available memory all matter. If CUDA fails, the selected backend may fall back to CPU and the active backend is reported in the ASR status. CPU recognition is slower and can use substantial system RAM.
 
 ## Offline preparation
 

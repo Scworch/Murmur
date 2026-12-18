@@ -151,3 +151,19 @@ export const MODEL_CATALOG: RecommendedModel[] = [
     ollamaModel: 'qwen3:8b',
   },
 ]
+
+export function getModelDisplayName(modelId: string): string {
+  const path = modelId
+    .replace(/^\\\\\?\\UNC\\/i, '\\\\')
+    .replace(/^\\\\\?\\/, '')
+  const filename = path.split(/[\\/]/).pop() ?? path
+  const normalizedFilename = filename.toLowerCase()
+  const catalogModel = MODEL_CATALOG.find((model) =>
+    model.ollamaModel.toLowerCase() === modelId.toLowerCase()
+      || normalizedFilename.includes(model.ggufFilenameToken.toLowerCase()),
+  )
+  if (catalogModel) return catalogModel.name
+
+  const name = filename.replace(/\.gguf$/i, '').replace(/[-_]+/g, ' ').trim()
+  return name || modelId
+}

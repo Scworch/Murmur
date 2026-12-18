@@ -7,6 +7,7 @@ import type {
 } from '../types'
 import { Icon } from './Icon'
 import { useTranslate } from '../i18n'
+import { getModelDisplayName } from '../data/modelCatalog'
 
 interface SidebarProps {
   page: Page
@@ -109,7 +110,7 @@ export function Sidebar({
           <span className={`runtime-indicator-dot ${llmTone}`} aria-hidden="true" />
           <span className="network-status-copy">
             <span>{t('Language model')} · {llmName}</span>
-            <strong title={llmModel}>{llmModel ? `${llmModel} · ${t(llmLabel)}` : t(llmLabel)}</strong>
+            <strong title={llmModel ? getModelDisplayName(llmModel) : t(llmLabel)}>{llmModel ? `${getModelDisplayName(llmModel)} · ${t(llmLabel)}` : t(llmLabel)}</strong>
           </span>
         </div>
       </div>

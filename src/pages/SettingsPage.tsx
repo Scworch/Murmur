@@ -141,6 +141,7 @@ export function SettingsPage({
 }: SettingsPageProps) {
   const t = useTranslate()
   const [startupError, setStartupError] = useState<string | null>(null)
+  const [maxLlmRamPercentDraft, setMaxLlmRamPercentDraft] = useState<string | null>(null)
   const [asrStorageStatus, setAsrStorageStatus] = useState<AsrStorageStatus | null>(null)
   const [modelManagementError, setModelManagementError] = useState<string | null>(null)
   const [modelManagementBusy, setModelManagementBusy] = useState(false)
@@ -720,10 +721,19 @@ export function SettingsPage({
                   min={25}
                   max={100}
                   step={1}
-                  value={settings.maxLlmRamPercent}
-                  onChange={(event) => onSettingsChange({
-                    maxLlmRamPercent: Math.min(100, Math.max(25, Number(event.currentTarget.value) || 25)),
-                  })}
+                  value={maxLlmRamPercentDraft ?? String(settings.maxLlmRamPercent)}
+                  onChange={(event) => setMaxLlmRamPercentDraft(event.currentTarget.value)}
+                  onBlur={() => {
+                    const parsed = Number(maxLlmRamPercentDraft ?? settings.maxLlmRamPercent)
+                    const value = Number.isFinite(parsed)
+                      ? Math.min(100, Math.max(25, parsed))
+                      : 25
+                    setMaxLlmRamPercentDraft(null)
+                    onSettingsChange({ maxLlmRamPercent: value })
+                  }}
+                  onKeyDown={(event) => {
+                    if (event.key === 'Enter') event.currentTarget.blur()
+                  }}
                 />
                 <span aria-hidden="true">%</span>
               </div>

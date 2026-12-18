@@ -18,7 +18,7 @@ import {
   type RuntimeInstallStatus,
   type RuntimeInstallProgress,
 } from '../commands/llm'
-import { MODEL_CATALOG } from '../data/modelCatalog'
+import { getModelDisplayName, MODEL_CATALOG } from '../data/modelCatalog'
 import type {
   AppSettings,
   LlmDownloadProgress,
@@ -64,7 +64,8 @@ export function LlmSettingsSection({
   const [refreshing, setRefreshing] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [modelDetails, setModelDetails] = useState<{ id: string; value: unknown } | null>(null)
-  const [downloadProgress, setDownloadProgress] = useState<LlmDownloadProgress | null>(null)
+  const [downloadProgresses, setDownloadProgresses] = useState<Record<string, LlmDownloadProgress>>({})
+  const [downloadingModels, setDownloadingModels] = useState<Set<string>>(() => new Set())
   const [runtimeStatuses, setRuntimeStatuses] = useState<Record<LlmProviderKind, RuntimeInstallStatus | null>>({
     ollama: null,
     llamaCpp: null,
@@ -217,7 +218,19 @@ export function LlmSettingsSection({
     let active = true
     let unlisten: (() => void) | undefined
     void listen<LlmProgressPayload>('llm-download-progress', (event) => {
-      setDownloadProgress(event.payload)
+      const key = `${event.payload.provider}:${event.payload.model}`
+      setDownloadProgresses((current) => ({ ...current, [key]: event.payload }))
+      if (['completed', 'error'].includes(String(event.payload.progress.status))) {
+        window.setTimeout(() => {
+          setDownloadProgresses((current) => {
+            const progress = current[key]
+            if (!progress || !['completed', 'error'].includes(String(progress.progress.status))) return current
+            const next = { ...current }
+            delete next[key]
+            return next
+          })
+        }, 1500)
+      }
     }).then((stopListening) => {
       if (active) unlisten = stopListening
       else stopListening()
@@ -263,17 +276,20 @@ export function LlmSettingsSection({
   ])
 
   const pullOllamaModel = useCallback(async (model: string) => {
-    setBusyModel(model)
-    setDownloadProgress(null)
+    const key = `ollama:${model}`
+    setDownloadingModels((current) => new Set(current).add(key))
     setError(null)
     try {
       await pullLlmModel('ollama', settings.llmEndpoint, model)
-      setDownloadProgress(null)
       await refreshModels()
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : String(reason))
     } finally {
-      setBusyModel(null)
+      setDownloadingModels((current) => {
+        const next = new Set(current)
+        next.delete(key)
+        return next
+      })
     }
   }, [refreshModels, settings.llmEndpoint])
 
@@ -282,17 +298,20 @@ export function LlmSettingsSection({
       setError(t('Choose a GGUF library directory before downloading.'))
       return
     }
-    setBusyModel(modelId)
-    setDownloadProgress(null)
+    const key = `llamaCpp:${modelId}`
+    setDownloadingModels((current) => new Set(current).add(key))
     setError(null)
     try {
       await downloadGgufModel(modelId, settings.modelDirectory)
-      setDownloadProgress(null)
       await refreshModels()
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : String(reason))
     } finally {
-      setBusyModel(null)
+      setDownloadingModels((current) => {
+        const next = new Set(current)
+        next.delete(key)
+        return next
+      })
     }
   }, [refreshModels, settings.modelDirectory, t])
 
@@ -365,12 +384,6 @@ export function LlmSettingsSection({
 
   const models = discovery?.models ?? []
   const selectedModelPresent = models.some((model) => model.id === settings.llmModel)
-  const progressModel = downloadProgress?.model === busyModel ? downloadProgress.progress : null
-  const progressTotal = typeof progressModel?.total === 'number' ? progressModel.total : null
-  const progressCompleted = typeof progressModel?.completed === 'number' ? progressModel.completed : null
-  const progressPercent = progressTotal && progressCompleted !== null
-    ? Math.min(100, Math.round(progressCompleted / progressTotal * 100))
-    : null
   return (
     <section className="settings-section llm-settings" data-debug-name="Page / Settings / LLM providers">
       <header className="settings-section-heading">
@@ -573,10 +586,10 @@ export function LlmSettingsSection({
                 >
                   <option value="">{t('No model selected')}</option>
                   {!selectedModelPresent && settings.llmModel ? (
-                    <option value={settings.llmModel}>{settings.llmModel} · {t('not found')}</option>
+                    <option value={settings.llmModel}>{getModelDisplayName(settings.llmModel)} · {t('not found')}</option>
                   ) : null}
                   {models.filter((model) => model.compatible).map((model) => (
-                    <option value={model.id} key={`${model.provider}:${model.id}`}>{model.name}</option>
+                    <option value={model.id} key={`${model.provider}:${model.id}`}>{getModelDisplayName(model.id)}</option>
                   ))}
                 </select>
               </div>
@@ -625,7 +638,14 @@ export function LlmSettingsSection({
                     const isGgufInstalled = models.some((item) =>
                       item.source === 'gguf' && item.name.toLowerCase().includes(model.ggufFilenameToken),
                     )
-                    const isBusy = busyModel === model.id || busyModel === model.ollamaModel
+                    const ollamaKey = `ollama:${model.ollamaModel}`
+                    const ggufKey = `llamaCpp:${model.id}`
+                    const isOllamaBusy = busyModel === model.ollamaModel || downloadingModels.has(ollamaKey)
+                    const isGgufBusy = busyModel === model.id || downloadingModels.has(ggufKey)
+                    const progressEntries = [
+                      { key: ollamaKey, progress: downloadProgresses[ollamaKey] },
+                      { key: ggufKey, progress: downloadProgresses[ggufKey] },
+                    ].filter((entry) => entry.progress)
                     return (
                       <article className="llm-catalog-card" key={model.id}>
                         <div className="llm-catalog-topline">
@@ -652,31 +672,39 @@ export function LlmSettingsSection({
                             <button
                               type="button"
                               className="refresh-devices-button"
-                              disabled={!runtimeStatuses.ollama?.running || isBusy}
+                              disabled={!runtimeStatuses.ollama?.running || isOllamaBusy}
                               onClick={() => { void pullOllamaModel(model.ollamaModel) }}
                             >
-                              {t(isBusy ? 'Downloading…' : 'Pull with Ollama')}
+                              {t(isOllamaBusy ? 'Downloading…' : 'Pull with Ollama')}
                             </button>
                           )}
                           <button
                             type="button"
                             className="refresh-devices-button"
-                            disabled={isBusy || !settings.modelDirectory || isGgufInstalled}
+                            disabled={isGgufBusy || !settings.modelDirectory || isGgufInstalled}
                             onClick={() => { void downloadGguf(model.id) }}
                           >
-                            {t(isGgufInstalled ? 'GGUF downloaded' : isBusy ? 'Downloading…' : 'Download from Hugging Face')}
+                            {t(isGgufInstalled ? 'GGUF downloaded' : isGgufBusy ? 'Downloading…' : 'Download from Hugging Face')}
                           </button>
                         </div>
-                        {isBusy && progressModel ? (
-                          <div className="llm-progress">
-                            <span>{t(progressModel.status ?? 'Downloading…')}{progressPercent === null ? '' : ` · ${progressPercent}%`}</span>
-                            <progress
-                              max={progressTotal ?? 100}
-                              value={progressCompleted ?? 0}
-                              aria-label={t('Model download progress')}
-                            />
-                          </div>
-                        ) : null}
+                        {progressEntries.map(({ key, progress: item }) => {
+                          const progress = item?.progress
+                          const total = typeof progress?.total === 'number' ? progress.total : null
+                          const completed = typeof progress?.completed === 'number' ? progress.completed : null
+                          const percent = total && completed !== null
+                            ? Math.min(100, Math.round(completed / total * 100))
+                            : null
+                          return (
+                            <div className="llm-progress" key={key}>
+                              <span>{t(progress?.status ?? 'Downloading…')}{percent === null ? '' : ` · ${percent}%`}</span>
+                              <progress
+                                max={total ?? 100}
+                                value={completed ?? 0}
+                                aria-label={t('Model download progress')}
+                              />
+                            </div>
+                          )
+                        })}
                       </article>
                     )
                   })}
@@ -786,7 +814,7 @@ export function LlmSettingsSection({
                   <article className="llm-model-row" key={`${model.provider}:${model.id}`}>
                     <div className="llm-model-copy">
                       <div className="llm-model-heading">
-                        <strong>{model.name}</strong>
+                        <strong>{getModelDisplayName(model.id)}</strong>
                         <span className={`llm-model-state${model.loaded ? ' is-loaded' : ''}`}>
                           {t(model.loaded
                             ? 'Loaded'

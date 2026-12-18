@@ -76,7 +76,7 @@ fn scan_directory(
                     Err(error) => {
                         errors.push(format!(
                             "Could not read GGUF metadata from {}: {error}",
-                            canonical.display()
+                            display_path(&canonical)
                         ));
                         (None, None, None, None)
                     }
@@ -86,7 +86,7 @@ fn scan_directory(
                 name: filename.clone(),
                 provider: LlmProviderKind::LlamaCpp,
                 source: "gguf".to_string(),
-                path: Some(canonical.to_string_lossy().into_owned()),
+                path: Some(display_path(&canonical)),
                 size_bytes: Some(metadata.len()),
                 format: Some("GGUF".to_string()),
                 family,
@@ -105,6 +105,7 @@ fn scan_directory(
             if model.parameter_size.is_none() {
                 model.parameter_size = guess_parameter_size(&filename);
             }
+
             if model.quantization.is_none() {
                 model.quantization = guess_quantization(&filename);
             }
@@ -294,6 +295,14 @@ fn guess_quantization(filename: &str) -> Option<String> {
     None
 }
 
+fn display_path(path: &Path) -> String {
+    let value = path.to_string_lossy();
+    if let Some(unc_path) = value.strip_prefix(r"\\?\UNC\") {
+        return format!(r"\\{unc_path}");
+    }
+    value.strip_prefix(r"\\?\").unwrap_or(&value).to_string()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -322,5 +331,17 @@ mod tests {
             Some("Q4_K_M")
         );
         assert_eq!(guess_parameter_size("unknown.gguf"), None);
+    }
+
+    #[test]
+    fn display_path_removes_windows_extended_prefixes() {
+        assert_eq!(
+            display_path(Path::new(r"\\?\E:\AI\models\model.gguf")),
+            r"E:\AI\models\model.gguf"
+        );
+        assert_eq!(
+            display_path(Path::new(r"\\?\UNC\server\share\model.gguf")),
+            r"\\server\share\model.gguf"
+        );
     }
 }

@@ -235,6 +235,18 @@ const russianMessages: Record<string, string> = {
   'Start microphone capture': 'Начать захват микрофона',
   'Stop capture': 'Остановить захват',
   'Start capture': 'Начать захват',
+  'Preparing capture': 'Подготовка захвата',
+  'Preparing capture…': 'Подготовка захвата…',
+  'Loading speech model…': 'Загрузка модели распознавания речи…',
+  'Load the selected speech model in Settings before starting capture.':
+    'Загрузите выбранную модель распознавания речи в настройках перед началом захвата.',
+  'Speech model loading did not finish within 10 minutes.':
+    'Загрузка модели распознавания речи не завершилась за 10 минут.',
+  'Overlay': 'Оверлей',
+  'Show the always-on-top capture control': 'Показать окно захвата поверх остальных',
+  'Close overlay': 'Закрыть оверлей',
+  'Download activity': 'Загрузка',
+  'Download failed': 'Ошибка загрузки',
   'Capture active': 'Захват активен',
   'Capture stopped': 'Захват остановлен',
   'Ready to capture': 'Готово к захвату',
