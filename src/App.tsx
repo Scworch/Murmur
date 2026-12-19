@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { isTauri } from '@tauri-apps/api/core'
+import { check } from '@tauri-apps/plugin-updater'
+import { relaunch } from '@tauri-apps/plugin-process'
 import { emit, emitTo, listen } from '@tauri-apps/api/event'
 import './App.css'
 import { Sidebar } from './components/Sidebar'
@@ -15,7 +17,12 @@ import {
   finishRecordingSession,
   initializeDatabase,
 } from './database/client'
-import { configureWindowBehavior, getBuildInfo, toggleCaptureOverlay } from './commands/runtime'
+import {
+  configureWindowBehavior,
+  getAutoUpdateSupport,
+  getBuildInfo,
+  toggleCaptureOverlay,
+} from './commands/runtime'
 import { getAsrStatus, setAsrModelDirectory, waitForAsrIdle } from './commands/asr'
 import {
   getLlmModelRuntimeStatus,
@@ -60,6 +67,13 @@ function MainApp() {
   const [buildInfoStatus, setBuildInfoStatus] = useState<LoadStatus>(isDesktopApp ? 'loading' : 'unavailable')
   const [buildInfo, setBuildInfo] = useState<BuildInfo | null>(null)
   const [buildInfoError, setBuildInfoError] = useState<string | null>(null)
+  const [updateStatus, setUpdateStatus] = useState<'checking' | 'up-to-date' | 'available' | 'installing' | 'unavailable' | 'unsupported' | 'error'>(
+    isDesktopApp && !import.meta.env.DEV ? 'checking' : 'unavailable',
+  )
+  const [updateVersion, setUpdateVersion] = useState<string | null>(null)
+  const [updateProgress, setUpdateProgress] = useState<number | null>(null)
+  const [updateError, setUpdateError] = useState<string | null>(null)
+  const availableUpdateRef = useRef<Awaited<ReturnType<typeof check>> | null>(null)
   const activeSessionRef = useRef<number | null>(null)
   const recordingStartedAt = useRef<number | null>(null)
   const captureStartingRef = useRef(false)
@@ -88,6 +102,70 @@ function MainApp() {
   const updateSettings = useCallback((updates: Partial<typeof DEFAULT_SETTINGS>) => {
     setAppSettings((current) => ({ ...current, ...updates }))
   }, [])
+
+  const checkForUpdates = useCallback(async () => {
+    if (!isDesktopApp) return
+    if (import.meta.env.DEV) {
+      setUpdateStatus('unavailable')
+      return
+    }
+
+    setUpdateStatus('checking')
+    setUpdateError(null)
+    try {
+      if (!await getAutoUpdateSupport()) {
+        setUpdateStatus('unsupported')
+        return
+      }
+      const update = await check()
+      availableUpdateRef.current = update
+      setUpdateVersion(update?.version ?? null)
+      setUpdateStatus(update ? 'available' : 'up-to-date')
+    } catch (reason) {
+      setUpdateStatus('error')
+      setUpdateError(reason instanceof Error ? reason.message : String(reason))
+    }
+  }, [isDesktopApp])
+
+  const installAvailableUpdate = useCallback(async () => {
+    if (import.meta.env.DEV) return
+    setUpdateStatus('installing')
+    setUpdateProgress(0)
+    setUpdateError(null)
+    try {
+      const update = availableUpdateRef.current ?? await check()
+      if (!update) {
+        setUpdateVersion(null)
+        setUpdateStatus('up-to-date')
+        return
+      }
+
+      availableUpdateRef.current = update
+      let downloaded = 0
+      let total = 0
+      await update.downloadAndInstall((event) => {
+        if (event.event === 'Started') {
+          total = event.data.contentLength ?? 0
+        } else if (event.event === 'Progress') {
+          downloaded += event.data.chunkLength
+          setUpdateProgress(total > 0 ? Math.min(100, Math.round(downloaded / total * 100)) : null)
+        } else if (event.event === 'Finished') {
+          setUpdateProgress(100)
+        }
+      })
+      await relaunch()
+    } catch (reason) {
+      setUpdateStatus('error')
+      setUpdateError(reason instanceof Error ? reason.message : String(reason))
+    }
+  }, [])
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      void checkForUpdates()
+    }, 0)
+    return () => window.clearTimeout(timer)
+  }, [checkForUpdates])
 
   useEffect(() => {
     if (!isDesktopApp) return
@@ -119,7 +197,8 @@ function MainApp() {
     void settingsStore.load()
       .then((savedSettings) => {
         if (!active) return
-        const mergedSettings = { ...DEFAULT_SETTINGS, ...savedSettings }
+        const { startWithWindows: legacyStartWithWindows, ...storedSettings } = savedSettings
+        const mergedSettings = { ...DEFAULT_SETTINGS, ...storedSettings }
         setAppSettings({
           ...mergedSettings,
           interfaceLanguage: mergedSettings.interfaceLanguage === 'ru' ? 'ru' : 'en',
@@ -165,9 +244,11 @@ function MainApp() {
           startMinimized: typeof mergedSettings.startMinimized === 'boolean'
             ? mergedSettings.startMinimized
             : DEFAULT_SETTINGS.startMinimized,
-          startWithWindows: typeof mergedSettings.startWithWindows === 'boolean'
-            ? mergedSettings.startWithWindows
-            : DEFAULT_SETTINGS.startWithWindows,
+          startAtLogin: typeof mergedSettings.startAtLogin === 'boolean'
+            ? mergedSettings.startAtLogin
+            : typeof legacyStartWithWindows === 'boolean'
+              ? legacyStartWithWindows
+              : DEFAULT_SETTINGS.startAtLogin,
           closeToTray: typeof mergedSettings.closeToTray === 'boolean'
             ? mergedSettings.closeToTray
             : DEFAULT_SETTINGS.closeToTray,
@@ -756,6 +837,12 @@ function MainApp() {
                 buildInfoStatus={buildInfoStatus}
                 buildInfo={buildInfo}
                 buildInfoError={buildInfoError}
+                updateStatus={updateStatus}
+                updateVersion={updateVersion}
+                updateProgress={updateProgress}
+                updateError={updateError}
+                onCheckForUpdates={checkForUpdates}
+                onInstallUpdate={installAvailableUpdate}
                 asrStatus={asr.status}
                 asrStatusState={asr.statusState}
                 asrCapabilities={asr.capabilities}

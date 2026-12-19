@@ -1,7 +1,7 @@
 {
   "$schema": "../node_modules/@tauri-apps/cli/config.schema.json",
   "productName": "Murmur",
-  "version": "0.2.13",
+  "version": "0.2.14",
   "identifier": "com.murmur.desktop",
   "build": {
     "frontendDist": "../dist",
@@ -45,7 +45,7 @@
   },
   "bundle": {
     "active": true,
-    "targets": ["msi", "nsis"],
+    "targets": ["msi", "nsis", "appimage", "deb"],
     "publisher": "Scworch",
     "homepage": "https://github.com/Scworch/Murmur",
     "category": "DeveloperTool",
@@ -60,6 +60,17 @@
     ],
     "android": {
       "debugApplicationIdSuffix": ".debug"
+    }
+  },
+  "plugins": {
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IEQzQzdFMDBERjRCRDgyRjMKUldUemdyMzBEZURIMDR4bnNsaUl3eVpNcksrN2pkYjhMa2taSWpkeTdwRWloa2pqSlVQTk10ckkK",
+      "endpoints": [
+        "https://github.com/Scworch/Murmur/releases/latest/download/latest.json"
+      ],
+      "windows": {
+        "installMode": "passive"
+      }
     }
   }
 }

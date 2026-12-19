@@ -10,7 +10,7 @@ mod audio;
 mod llm;
 mod project_index;
 mod resource_manager;
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "linux"))]
 mod resources;
 mod thought;
 
@@ -85,6 +85,22 @@ fn get_build_info() -> Result<BuildInfo, String> {
     })
 }
 
+#[tauri::command]
+fn get_auto_update_support() -> bool {
+    #[cfg(windows)]
+    {
+        true
+    }
+    #[cfg(target_os = "linux")]
+    {
+        std::env::var_os("APPIMAGE").is_some()
+    }
+    #[cfg(not(any(windows, target_os = "linux")))]
+    {
+        false
+    }
+}
+
 /// The overlay window is created at startup from `tauri.conf.json` (hidden) so that
 /// toggling it never creates a webview at runtime. Creating a webview from a command
 /// runs `wry::InnerWebView::new_in_hwnd` on the IPC handler thread, where the WebView2
@@ -105,19 +121,15 @@ fn toggle_capture_overlay_window(app: &tauri::AppHandle) -> Result<(), String> {
         log::warn!("toggle_capture_overlay: could not pin the overlay window: {error}");
     }
     if visible {
-        window
-            .hide()
-            .map_err(|error| {
-                log::error!("toggle_capture_overlay: could not hide the overlay: {error}");
-                format!("Could not hide the capture overlay: {error}")
-            })
+        window.hide().map_err(|error| {
+            log::error!("toggle_capture_overlay: could not hide the overlay: {error}");
+            format!("Could not hide the capture overlay: {error}")
+        })
     } else {
-        window
-            .show()
-            .map_err(|error| {
-                log::error!("toggle_capture_overlay: could not show the overlay: {error}");
-                format!("Could not show the capture overlay: {error}")
-            })
+        window.show().map_err(|error| {
+            log::error!("toggle_capture_overlay: could not show the overlay: {error}");
+            format!("Could not show the capture overlay: {error}")
+        })
     }
 }
 
@@ -217,17 +229,19 @@ fn restore_main_window<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
 }
 
 #[tauri::command]
-fn set_start_with_windows(enabled: bool) -> Result<bool, String> {
-    set_windows_startup_shortcut(enabled).map(|_| enabled)
+fn set_start_at_login(enabled: bool) -> Result<bool, String> {
+    set_startup_shortcut(enabled).map(|_| enabled)
 }
 
 #[tauri::command]
-fn get_start_with_windows() -> Result<bool, String> {
-    windows_startup_shortcut_exists()
+fn get_start_at_login() -> Result<bool, String> {
+    startup_shortcut_exists()
 }
 
 pub fn run() {
     tauri::Builder::default()
+        .plugin(tauri_plugin_process::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_single_instance::init(|app, _, _| {
             restore_main_window(app);
         }))
@@ -431,6 +445,7 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             get_build_info,
+            get_auto_update_support,
             get_runtime_status,
             configure_recording_hotkey,
             asr::get_asr_status,
@@ -471,8 +486,8 @@ pub fn run() {
             resource_manager::clear_model_operation_queue,
             resource_manager::set_model_manager_active,
             configure_window_behavior,
-            set_start_with_windows,
-            get_start_with_windows,
+            set_start_at_login,
+            get_start_at_login,
             toggle_capture_overlay,
             close_capture_overlay,
             write_capture_overlay_diagnostic
@@ -563,7 +578,7 @@ pub fn run() {
             .map_err(std::io::Error::other)?;
             app.manage(asr_service.clone());
             app.manage(audio::AudioService::new(asr_service));
-            #[cfg(windows)]
+            #[cfg(any(windows, target_os = "linux"))]
             app.manage(
                 resources::ResourceMonitor::start(app.handle().clone())
                     .map_err(std::io::Error::other)?,
@@ -659,7 +674,7 @@ fn windows_startup_shortcut_path() -> Result<std::path::PathBuf, String> {
 }
 
 #[cfg(windows)]
-fn set_windows_startup_shortcut(enabled: bool) -> Result<(), String> {
+fn set_startup_shortcut(enabled: bool) -> Result<(), String> {
     use mslnk::ShellLink;
     use std::env;
     let path = windows_startup_shortcut_path()?;
@@ -688,16 +703,69 @@ fn set_windows_startup_shortcut(enabled: bool) -> Result<(), String> {
 }
 
 #[cfg(windows)]
-fn windows_startup_shortcut_exists() -> Result<bool, String> {
+fn startup_shortcut_exists() -> Result<bool, String> {
     Ok(windows_startup_shortcut_path()?.is_file())
 }
 
-#[cfg(not(windows))]
-fn set_windows_startup_shortcut(_enabled: bool) -> Result<(), String> {
-    Err("Start with Windows is available only on Windows.".to_string())
+#[cfg(target_os = "linux")]
+fn linux_startup_shortcut_path() -> Result<std::path::PathBuf, String> {
+    let config_home = std::env::var_os("XDG_CONFIG_HOME")
+        .map(std::path::PathBuf::from)
+        .or_else(|| {
+            std::env::var_os("HOME")
+                .map(std::path::PathBuf::from)
+                .map(|home| home.join(".config"))
+        })
+        .ok_or_else(|| "The current user's configuration directory is unavailable.".to_string())?;
+    Ok(config_home.join("autostart").join("murmur.desktop"))
 }
 
-#[cfg(not(windows))]
-fn windows_startup_shortcut_exists() -> Result<bool, String> {
+#[cfg(target_os = "linux")]
+fn set_startup_shortcut(enabled: bool) -> Result<(), String> {
+    use std::{env, fs};
+
+    let path = linux_startup_shortcut_path()?;
+    if enabled {
+        let executable = env::var_os("APPIMAGE")
+            .map(std::path::PathBuf::from)
+            .map(Ok)
+            .unwrap_or_else(|| env::current_exe())
+            .map_err(|error| format!("Could not resolve the Murmur executable: {error}"))?;
+        let executable = executable
+            .to_str()
+            .ok_or_else(|| "The Murmur executable path is not valid Unicode.".to_string())?
+            .replace('\\', "\\\\")
+            .replace('"', "\\\"")
+            .replace('%', "%%");
+        let desktop_entry = format!(
+            "[Desktop Entry]\nType=Application\nName=Murmur\nExec=\"{executable}\" --minimized\nTerminal=false\nX-GNOME-Autostart-enabled=true\n"
+        );
+        let parent = path
+            .parent()
+            .ok_or_else(|| "The autostart entry has no parent directory.".to_string())?;
+        fs::create_dir_all(parent)
+            .map_err(|error| format!("Could not create the autostart directory: {error}"))?;
+        fs::write(&path, desktop_entry)
+            .map_err(|error| format!("Could not enable startup at login: {error}"))
+    } else if path.exists() {
+        fs::remove_file(path)
+            .map_err(|error| format!("Could not disable startup at login: {error}"))
+    } else {
+        Ok(())
+    }
+}
+
+#[cfg(target_os = "linux")]
+fn startup_shortcut_exists() -> Result<bool, String> {
+    Ok(linux_startup_shortcut_path()?.is_file())
+}
+
+#[cfg(not(any(windows, target_os = "linux")))]
+fn set_startup_shortcut(_enabled: bool) -> Result<(), String> {
+    Err("Starting Murmur at login is supported on Windows and Linux.".to_string())
+}
+
+#[cfg(not(any(windows, target_os = "linux")))]
+fn startup_shortcut_exists() -> Result<bool, String> {
     Ok(false)
 }

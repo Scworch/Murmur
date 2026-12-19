@@ -56,7 +56,7 @@ pub fn get_llm_runtime_status(
         }
     };
     let executable_path = match provider {
-        LlmProviderKind::Ollama => find_ollama_executable(),
+        LlmProviderKind::Ollama => find_ollama_executable(&app),
         LlmProviderKind::LlamaCpp => find_llama_server(&app),
     };
     let installed = executable_path
@@ -94,47 +94,60 @@ pub fn start_llm_runtime(
     endpoint: String,
     directories: Vec<String>,
 ) -> Result<RuntimeInstallStatus, String> {
-    if provider != LlmProviderKind::LlamaCpp {
-        return Err(
-            "Starting an installed runtime from Murmur is supported for llama.cpp only."
-                .to_string(),
-        );
-    }
-
     let endpoint = super::provider::validate_local_endpoint(&endpoint)?;
     let current = get_llm_runtime_status(app.clone(), provider, endpoint.clone())?;
     if current.running {
         return Ok(current);
     }
-    let executable = current.executable_path.map(PathBuf::from).ok_or_else(|| {
-        "llama-server.exe was not found. Install llama.cpp or add its folder to PATH.".to_string()
-    })?;
-    let (models, _) = super::gguf::scan_directories(&directories);
-    let model_directory = models
-        .iter()
-        .filter_map(|model| model.path.as_deref())
-        .filter_map(|path| Path::new(path).parent())
-        .find(|directory| directory.is_dir())
-        .ok_or_else(|| {
-            "No valid GGUF models were found in the selected search folders.".to_string()
+    let executable = current
+        .executable_path
+        .map(PathBuf::from)
+        .ok_or_else(|| match provider {
+            LlmProviderKind::Ollama => {
+                "Ollama was not found. Install it from ollama.com or add it to PATH.".to_string()
+            }
+            LlmProviderKind::LlamaCpp => {
+                "llama-server was not found. Install llama.cpp or add its folder to PATH."
+                    .to_string()
+            }
         })?;
-    let port = local_endpoint_port(&endpoint)?;
     let mut command = Command::new(&executable);
+    match provider {
+        LlmProviderKind::Ollama => {
+            command.arg("serve").env(
+                "OLLAMA_HOST",
+                endpoint.trim_start_matches("http://").trim_end_matches('/'),
+            );
+        }
+        LlmProviderKind::LlamaCpp => {
+            let (models, _) = super::gguf::scan_directories(&directories);
+            let model_directory = models
+                .iter()
+                .filter_map(|model| model.path.as_deref())
+                .filter_map(|path| Path::new(path).parent())
+                .find(|directory| directory.is_dir())
+                .ok_or_else(|| {
+                    "No valid GGUF models were found in the selected search folders.".to_string()
+                })?;
+            let port = local_endpoint_port(&endpoint)?;
+            command
+                .arg("--host")
+                .arg("127.0.0.1")
+                .arg("--port")
+                .arg(port.to_string())
+                .arg("--models-dir")
+                .arg(model_directory)
+                .arg("--models-max")
+                .arg("1")
+                .arg("--no-ui")
+                .arg("--no-models-autoload")
+                .current_dir(executable.parent().unwrap_or(Path::new(".")));
+        }
+    }
     command
-        .arg("--host")
-        .arg("127.0.0.1")
-        .arg("--port")
-        .arg(port.to_string())
-        .arg("--models-dir")
-        .arg(model_directory)
-        .arg("--models-max")
-        .arg("1")
-        .arg("--no-ui")
-        .arg("--no-models-autoload")
         .stdin(Stdio::null())
         .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .current_dir(executable.parent().unwrap_or(Path::new(".")));
+        .stderr(Stdio::null());
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
@@ -146,7 +159,7 @@ pub fn start_llm_runtime(
 
     let deadline = Instant::now() + Duration::from_secs(20);
     while Instant::now() < deadline {
-        if llama_server_responds(&endpoint) {
+        if local_runtime_responds(provider, &endpoint) {
             return get_llm_runtime_status(app, provider, endpoint);
         }
         let process_status = match process.try_wait() {
@@ -159,13 +172,13 @@ pub fn start_llm_runtime(
                     log::warn!("Could not reap the llama.cpp process: {wait_error}");
                 }
                 return Err(format!(
-                    "Could not check the llama.cpp server process: {error}"
+                    "Could not check the local runtime process: {error}"
                 ));
             }
         };
         if let Some(status) = process_status {
             return Err(format!(
-                "llama.cpp server exited before becoming ready ({status}). Check that the selected folder contains a supported GGUF model."
+                "The local runtime exited before becoming ready ({status}). Check its installation and model configuration."
             ));
         }
         thread::sleep(Duration::from_millis(300));
@@ -178,17 +191,29 @@ pub fn start_llm_runtime(
         log::warn!("Could not reap the llama.cpp process after startup timed out: {error}");
     }
     Err(format!(
-        "llama.cpp server did not respond at {endpoint} within 20 seconds. Check its model files and port."
+        "The local runtime did not respond at {endpoint} within 20 seconds. Check its model files and port."
     ))
 }
 
 fn install_ollama(app: &AppHandle) -> Result<RuntimeInstallStatus, String> {
-    if cfg!(not(windows)) {
-        return Err(
-            "Automatic runtime installation is currently supported only on Windows.".to_string(),
-        );
+    #[cfg(windows)]
+    {
+        install_ollama_windows(app)
     }
-    if let Some(executable) = find_ollama_executable() {
+    #[cfg(target_os = "linux")]
+    {
+        install_ollama_linux(app)
+    }
+    #[cfg(not(any(windows, target_os = "linux")))]
+    {
+        let _ = app;
+        Err("Automatic Ollama installation is supported on Windows and Linux.".to_string())
+    }
+}
+
+#[cfg(windows)]
+fn install_ollama_windows(app: &AppHandle) -> Result<RuntimeInstallStatus, String> {
+    if let Some(executable) = find_ollama_executable(app) {
         if executable.is_file() {
             return get_llm_runtime_status(
                 app.clone(),
@@ -275,9 +300,10 @@ fn install_ollama(app: &AppHandle) -> Result<RuntimeInstallStatus, String> {
         .map_err(|error| format!("Could not launch the Ollama installer: {error}"))?;
     let result_status = RuntimeInstallStatus {
         provider: LlmProviderKind::Ollama,
-        installed: find_ollama_executable().is_some(),
+        installed: find_ollama_executable(app).is_some(),
         running: false,
-        executable_path: find_ollama_executable().map(|path| path.to_string_lossy().into_owned()),
+        executable_path: find_ollama_executable(app)
+            .map(|path| path.to_string_lossy().into_owned()),
         detail: format!(
             "Ollama installer launched (process {}). Complete installation in the installer window; Murmur will refresh the runtime status after it is available.",
             result.id()
@@ -286,12 +312,155 @@ fn install_ollama(app: &AppHandle) -> Result<RuntimeInstallStatus, String> {
     Ok(result_status)
 }
 
-fn install_llama_cpp(app: &AppHandle) -> Result<RuntimeInstallStatus, String> {
-    if cfg!(not(windows)) {
-        return Err(
-            "Automatic llama.cpp installation is currently supported only on Windows.".to_string(),
-        );
+#[cfg(target_os = "linux")]
+fn install_ollama_linux(app: &AppHandle) -> Result<RuntimeInstallStatus, String> {
+    if let Some(executable) = find_ollama_executable(app) {
+        if executable.is_file() {
+            return get_llm_runtime_status(
+                app.clone(),
+                LlmProviderKind::Ollama,
+                "http://127.0.0.1:11434".to_string(),
+            );
+        }
     }
+
+    let app_data = app
+        .path()
+        .app_local_data_dir()
+        .map_err(|error| format!("Could not resolve Murmur's local data directory: {error}"))?;
+    fs::create_dir_all(&app_data)
+        .map_err(|error| format!("Could not create Murmur's local data directory: {error}"))?;
+    let free_bytes = fs2::available_space(&app_data)
+        .map_err(|error| format!("Could not check free disk space: {error}"))?;
+    if free_bytes < 6 * 1024 * 1024 * 1024 {
+        return Err("Not enough disk space for the Ollama runtime (6 GB required).".to_string());
+    }
+
+    let staging = app_data.join(format!("ollama-install-{}", std::process::id()));
+    if staging.exists() {
+        fs::remove_dir_all(&staging)
+            .map_err(|error| format!("Could not clear the incomplete Ollama install: {error}"))?;
+    }
+    fs::create_dir_all(&staging)
+        .map_err(|error| format!("Could not prepare the Ollama runtime directory: {error}"))?;
+    let archive_path = staging.join("ollama-linux-amd64.tgz");
+    let install_result = (|| {
+        download_ollama_linux_archive(app, &archive_path)?;
+        extract_tar_zstd_archive(
+            &archive_path,
+            &staging.join("runtime"),
+            4 * 1024 * 1024 * 1024,
+        )?;
+        let staged_executable = [
+            staging.join("runtime").join("bin").join("ollama"),
+            staging.join("runtime").join("ollama"),
+        ]
+        .into_iter()
+        .find(|path| path.is_file())
+        .ok_or_else(|| "The official Ollama archive did not contain its executable.".to_string())?;
+        let install_dir = app_data.join("runtimes").join("ollama");
+        let parent = install_dir
+            .parent()
+            .ok_or_else(|| "The Ollama runtime directory has no parent.".to_string())?;
+        fs::create_dir_all(parent).map_err(|error| {
+            format!("Could not create the Ollama runtime parent directory: {error}")
+        })?;
+        let staged_runtime = staging.join("runtime");
+        if install_dir.exists() {
+            fs::remove_dir_all(&install_dir).map_err(|error| {
+                format!("Could not replace the previous Ollama runtime: {error}")
+            })?;
+        }
+        fs::rename(&staged_runtime, &install_dir)
+            .map_err(|error| format!("Could not install the Ollama runtime: {error}"))?;
+        let executable = install_dir.join(
+            staged_executable
+                .strip_prefix(&staged_runtime)
+                .map_err(|error| {
+                    format!("Could not resolve the installed Ollama executable: {error}")
+                })?,
+        );
+        emit_install_progress(app, LlmProviderKind::Ollama, "installed", 1, Some(1), None);
+        Ok(RuntimeInstallStatus {
+            provider: LlmProviderKind::Ollama,
+            installed: executable.is_file(),
+            running: false,
+            executable_path: Some(executable.to_string_lossy().into_owned()),
+            detail:
+                "Ollama runtime installed locally; its model storage remains managed by Ollama."
+                    .to_string(),
+        })
+    })();
+
+    if let Err(error) = fs::remove_dir_all(&staging) {
+        log::warn!("Could not clean temporary Ollama runtime files: {error}");
+    }
+    install_result
+}
+
+#[cfg(target_os = "linux")]
+fn download_ollama_linux_archive(app: &AppHandle, destination: &Path) -> Result<(), String> {
+    let response = agent()
+        .get("https://ollama.com/download/ollama-linux-amd64.tar.zst")
+        .call()
+        .map_err(|error| {
+            format!("Could not download the official Ollama Linux runtime: {error}")
+        })?;
+    let total = response
+        .headers()
+        .get("content-length")
+        .and_then(|value| value.to_str().ok())
+        .and_then(|value| value.parse::<u64>().ok());
+    let mut reader = response.into_body().into_reader();
+    let mut output = OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(destination)
+        .map_err(|error| format!("Could not create the Ollama archive: {error}"))?;
+    let mut buffer = vec![0_u8; 1024 * 1024];
+    let mut received = 0_u64;
+    let mut last_emit = Instant::now();
+    loop {
+        let count = reader
+            .read(&mut buffer)
+            .map_err(|error| format!("Could not read the Ollama archive: {error}"))?;
+        if count == 0 {
+            break;
+        }
+        output
+            .write_all(&buffer[..count])
+            .map_err(|error| format!("Could not save the Ollama archive: {error}"))?;
+        received = received.saturating_add(count as u64);
+        if last_emit.elapsed() >= Duration::from_millis(400) {
+            emit_install_progress(
+                app,
+                LlmProviderKind::Ollama,
+                "downloading",
+                received,
+                total,
+                None,
+            );
+            last_emit = Instant::now();
+        }
+    }
+    output
+        .sync_all()
+        .map_err(|error| format!("Could not flush the Ollama archive: {error}"))?;
+    if received < 1_000_000 {
+        return Err("The downloaded Ollama runtime archive is unexpectedly small.".to_string());
+    }
+    emit_install_progress(
+        app,
+        LlmProviderKind::Ollama,
+        "verifying",
+        received,
+        total,
+        None,
+    );
+    Ok(())
+}
+
+fn install_llama_cpp(app: &AppHandle) -> Result<RuntimeInstallStatus, String> {
     if let Some(executable) = find_llama_server(app) {
         if executable.is_file() {
             return get_llm_runtime_status(
@@ -317,8 +486,12 @@ fn install_llama_cpp(app: &AppHandle) -> Result<RuntimeInstallStatus, String> {
     let releases: Vec<GithubRelease> = serde_json::from_str(&release_text)
         .map_err(|error| format!("llama.cpp returned invalid release metadata: {error}"))?;
 
-    let (asset, tag) = select_llama_asset(&releases).ok_or_else(|| {
-        "No Windows CPU binary archive was found in recent llama.cpp releases.".to_string()
+    let platform = current_llama_platform().ok_or_else(|| {
+        "Automatic llama.cpp installation supports x86_64 Windows and Linux.".to_string()
+    })?;
+    let (asset, tag) = select_llama_asset(&releases, platform).ok_or_else(|| {
+        "No compatible x86_64 CPU binary archive was found in recent llama.cpp releases."
+            .to_string()
     })?;
 
     let install_dir = app
@@ -369,13 +542,20 @@ fn install_llama_cpp(app: &AppHandle) -> Result<RuntimeInstallStatus, String> {
     )?;
     verify_github_digest(&archive, asset.digest.as_deref())?;
 
-    extract_zip_archive(&archive, &install_dir)
-        .map_err(|error| format!("Could not install llama.cpp: {error}"))?;
+    if archive
+        .extension()
+        .is_some_and(|extension| extension == "zip")
+    {
+        extract_zip_archive(&archive, &install_dir)
+            .map_err(|error| format!("Could not install llama.cpp: {error}"))?;
+    } else {
+        extract_tar_gz_archive(&archive, &install_dir, 2 * 1024 * 1024 * 1024)
+            .map_err(|error| format!("Could not install llama.cpp: {error}"))?;
+    }
     let _ = fs::remove_file(&archive);
 
-    let executable = find_llama_server_in_dir(&install_dir).ok_or_else(|| {
-        "llama.cpp archive installed but llama-server.exe was not found.".to_string()
-    })?;
+    let executable = find_llama_server_in_dir(&install_dir)
+        .ok_or_else(|| "llama.cpp archive installed but llama-server was not found.".to_string())?;
     emit_install_progress(
         app,
         LlmProviderKind::LlamaCpp,
@@ -529,9 +709,95 @@ fn extract_zip_archive(archive: &Path, destination: &Path) -> Result<(), String>
     Ok(())
 }
 
-fn find_ollama_executable() -> Option<PathBuf> {
+fn extract_tar_gz_archive(
+    archive_path: &Path,
+    destination: &Path,
+    max_extracted_bytes: u64,
+) -> Result<(), String> {
+    let file = fs::File::open(archive_path)
+        .map_err(|error| format!("Could not open runtime archive: {error}"))?;
+    let decoder = flate2::read::GzDecoder::new(file);
+    extract_tar_archive(decoder, destination, max_extracted_bytes)
+}
+
+#[cfg(target_os = "linux")]
+fn extract_tar_zstd_archive(
+    archive_path: &Path,
+    destination: &Path,
+    max_extracted_bytes: u64,
+) -> Result<(), String> {
+    let file = fs::File::open(archive_path)
+        .map_err(|error| format!("Could not open runtime archive: {error}"))?;
+    let decoder = zstd::stream::read::Decoder::new(file)
+        .map_err(|error| format!("Runtime archive is not a valid Zstandard file: {error}"))?;
+    extract_tar_archive(decoder, destination, max_extracted_bytes)
+}
+
+fn extract_tar_archive<R: Read>(
+    decoder: R,
+    destination: &Path,
+    max_extracted_bytes: u64,
+) -> Result<(), String> {
+    fs::create_dir_all(destination)
+        .map_err(|error| format!("Could not create runtime extraction directory: {error}"))?;
+    let mut archive = tar::Archive::new(decoder);
+    let mut extracted_bytes = 0_u64;
+    let entries = archive
+        .entries()
+        .map_err(|error| format!("Runtime archive is not a valid gzip tar file: {error}"))?;
+    for entry in entries {
+        let mut entry =
+            entry.map_err(|error| format!("Could not read runtime archive entry: {error}"))?;
+        let entry_type = entry.header().entry_type();
+        if entry_type.is_symlink() || entry_type.is_hard_link() {
+            let link_path = entry
+                .link_name()
+                .map_err(|error| format!("Runtime archive contains an invalid link: {error}"))?
+                .ok_or_else(|| "Runtime archive contains a link without a target.".to_string())?;
+            if link_path.is_absolute()
+                || link_path
+                    .components()
+                    .any(|component| matches!(component, Component::Prefix(_)))
+            {
+                return Err("Runtime archive contains an absolute link target.".to_string());
+            }
+        }
+        let path = entry
+            .path()
+            .map_err(|error| format!("Runtime archive contains an invalid path: {error}"))?;
+        if path.components().any(|component| {
+            matches!(
+                component,
+                Component::ParentDir | Component::RootDir | Component::Prefix(_)
+            )
+        }) {
+            return Err("Runtime archive contains an unsafe path.".to_string());
+        }
+        extracted_bytes = extracted_bytes.saturating_add(entry.size());
+        if extracted_bytes > max_extracted_bytes {
+            return Err("Runtime archive exceeds its extraction size limit.".to_string());
+        }
+        if !entry
+            .unpack_in(destination)
+            .map_err(|error| format!("Could not extract runtime archive: {error}"))?
+        {
+            return Err(
+                "Runtime archive contains a path outside its installation directory.".to_string(),
+            );
+        }
+    }
+    Ok(())
+}
+
+fn find_ollama_executable(app: &AppHandle) -> Option<PathBuf> {
+    #[cfg(windows)]
+    let _ = app;
+    #[cfg(target_os = "linux")]
+    let app_local_data = app.path().app_local_data_dir().ok();
+    #[cfg(windows)]
     let local_app_data = std::env::var_os("LOCALAPPDATA").map(PathBuf::from);
-    let candidates = [
+    #[cfg(windows)]
+    let platform_candidates = [
         local_app_data
             .as_ref()
             .map(|path| path.join("Programs").join("Ollama").join("ollama.exe")),
@@ -545,7 +811,36 @@ fn find_ollama_executable() -> Option<PathBuf> {
             })
         }),
     ];
-    candidates.into_iter().flatten().find(|path| path.is_file())
+    #[cfg(target_os = "linux")]
+    let platform_candidates = [
+        app_local_data.as_ref().map(|path| {
+            path.join("runtimes")
+                .join("ollama")
+                .join("bin")
+                .join("ollama")
+        }),
+        app_local_data
+            .as_ref()
+            .map(|path| path.join("runtimes").join("ollama").join("ollama")),
+        std::env::var_os("PATH").and_then(|paths| {
+            std::env::split_paths(&paths).find_map(|directory| {
+                let candidate = directory.join("ollama");
+                candidate.is_file().then_some(candidate)
+            })
+        }),
+        std::env::var_os("HOME").map(|home| {
+            PathBuf::from(home)
+                .join(".local")
+                .join("bin")
+                .join("ollama")
+        }),
+    ];
+    #[cfg(not(any(windows, target_os = "linux")))]
+    let platform_candidates: [Option<PathBuf>; 0] = [];
+    platform_candidates
+        .into_iter()
+        .flatten()
+        .find(|path| path.is_file())
 }
 
 fn find_llama_server(app: &AppHandle) -> Option<PathBuf> {
@@ -557,7 +852,7 @@ fn find_llama_server(app: &AppHandle) -> Option<PathBuf> {
     bundled.or_else(|| {
         std::env::var_os("PATH").and_then(|paths| {
             std::env::split_paths(&paths).find_map(|directory| {
-                let candidate = directory.join("llama-server.exe");
+                let candidate = directory.join(llama_server_binary_name());
                 candidate.is_file().then_some(candidate)
             })
         })
@@ -565,7 +860,8 @@ fn find_llama_server(app: &AppHandle) -> Option<PathBuf> {
 }
 
 fn find_llama_server_in_dir(directory: &Path) -> Option<PathBuf> {
-    let mut candidates = vec![directory.join("llama-server.exe")];
+    let binary_name = llama_server_binary_name();
+    let mut candidates = vec![directory.join(binary_name)];
     if directory.is_dir() {
         candidates.extend(
             fs::read_dir(directory)
@@ -575,14 +871,29 @@ fn find_llama_server_in_dir(directory: &Path) -> Option<PathBuf> {
                     let path = entry.path();
                     let mut nested = Vec::new();
                     if path.is_dir() {
-                        nested.push(path.join("llama-server.exe"));
-                        nested.push(path.join("bin").join("llama-server.exe"));
+                        nested.push(path.join(binary_name));
+                        nested.push(path.join("bin").join(binary_name));
                     }
                     nested
                 }),
         );
     }
     candidates.into_iter().find(|path| path.is_file())
+}
+
+#[cfg(windows)]
+fn llama_server_binary_name() -> &'static str {
+    "llama-server.exe"
+}
+
+#[cfg(target_os = "linux")]
+fn llama_server_binary_name() -> &'static str {
+    "llama-server"
+}
+
+#[cfg(not(any(windows, target_os = "linux")))]
+fn llama_server_binary_name() -> &'static str {
+    "llama-server"
 }
 
 fn emit_install_progress(
@@ -614,6 +925,16 @@ fn llama_server_responds(endpoint: &str) -> bool {
         .is_ok()
 }
 
+fn local_runtime_responds(provider: LlmProviderKind, endpoint: &str) -> bool {
+    match provider {
+        LlmProviderKind::Ollama => agent()
+            .get(format!("{}/api/tags", endpoint.trim_end_matches('/')))
+            .call()
+            .is_ok(),
+        LlmProviderKind::LlamaCpp => llama_server_responds(endpoint),
+    }
+}
+
 fn local_endpoint_port(endpoint: &str) -> Result<u16, String> {
     let authority = endpoint
         .strip_prefix("http://")
@@ -630,13 +951,42 @@ fn local_endpoint_port(endpoint: &str) -> Result<u16, String> {
         .map_err(|_| "The llama.cpp address has an invalid port.".to_string())
 }
 
-fn select_llama_asset(releases: &[GithubRelease]) -> Option<(&GithubAsset, &str)> {
+#[derive(Clone, Copy)]
+#[allow(dead_code)]
+enum LlamaAssetPlatform {
+    WindowsX64,
+    LinuxX64,
+}
+
+#[cfg(windows)]
+fn current_llama_platform() -> Option<LlamaAssetPlatform> {
+    Some(LlamaAssetPlatform::WindowsX64)
+}
+
+#[cfg(target_os = "linux")]
+fn current_llama_platform() -> Option<LlamaAssetPlatform> {
+    Some(LlamaAssetPlatform::LinuxX64)
+}
+
+#[cfg(not(any(windows, target_os = "linux")))]
+fn current_llama_platform() -> Option<LlamaAssetPlatform> {
+    None
+}
+
+fn select_llama_asset(
+    releases: &[GithubRelease],
+    platform: LlamaAssetPlatform,
+) -> Option<(&GithubAsset, &str)> {
     for release in releases {
-        if let Some(asset) = release.assets.iter().find(|asset| {
-            asset
+        if let Some(asset) = release.assets.iter().find(|asset| match platform {
+            LlamaAssetPlatform::WindowsX64 => asset
                 .name
                 .to_ascii_lowercase()
-                .contains("-bin-win-cpu-x64.zip")
+                .contains("-bin-win-cpu-x64.zip"),
+            LlamaAssetPlatform::LinuxX64 => asset
+                .name
+                .to_ascii_lowercase()
+                .contains("-bin-ubuntu-x64.tar.gz"),
         }) {
             return Some((asset, &release.tag_name));
         }
@@ -666,7 +1016,8 @@ mod tests {
                 asset("llama-b1234-bin-win-cpu-x64.zip"),
             ],
         }];
-        let (selected, tag) = select_llama_asset(&releases).unwrap();
+        let (selected, tag) =
+            select_llama_asset(&releases, LlamaAssetPlatform::WindowsX64).unwrap();
         assert_eq!(selected.name, "llama-b1234-bin-win-cpu-x64.zip");
         assert_eq!(tag, "b1234");
     }
@@ -677,7 +1028,21 @@ mod tests {
             tag_name: "b1234".to_string(),
             assets: vec![asset("llama-b1234-bin-macos-arm64.zip")],
         }];
-        assert!(select_llama_asset(&releases).is_none());
+        assert!(select_llama_asset(&releases, LlamaAssetPlatform::WindowsX64).is_none());
+    }
+
+    #[test]
+    fn selects_linux_x64_cpu_llama_archive() {
+        let releases = vec![GithubRelease {
+            tag_name: "b13524".to_string(),
+            assets: vec![
+                asset("llama-b13524-bin-ubuntu-cuda-12.8-x64.tar.gz"),
+                asset("llama-b13524-bin-ubuntu-x64.tar.gz"),
+            ],
+        }];
+        let (selected, tag) = select_llama_asset(&releases, LlamaAssetPlatform::LinuxX64).unwrap();
+        assert_eq!(selected.name, "llama-b13524-bin-ubuntu-x64.tar.gz");
+        assert_eq!(tag, "b13524");
     }
 
     #[test]

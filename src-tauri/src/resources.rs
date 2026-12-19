@@ -264,6 +264,7 @@ mod tests {
     }
 }
 
+#[cfg(windows)]
 fn gpu_memory_for_processes(pids: &HashSet<u32>) -> Result<Option<HashMap<u32, u64>>, String> {
     let device_count = hypomnesis::device_count().map_err(|error| error.to_string())?;
     if device_count == 0 {
@@ -307,6 +308,109 @@ fn gpu_memory_for_processes(pids: &HashSet<u32>) -> Result<Option<HashMap<u32, u
     }
 }
 
+#[cfg(target_os = "linux")]
+mod gpu {
+    use std::{
+        collections::{HashMap, HashSet},
+        process::Command,
+    };
+
+    pub fn total_memory_bytes() -> Result<u64, String> {
+        let output = Command::new("nvidia-smi")
+            .args(["--query-gpu=memory.total", "--format=csv,noheader,nounits"])
+            .output()
+            .map_err(|error| format!("Could not start nvidia-smi: {error}"))?;
+        if !output.status.success() {
+            return Err("nvidia-smi could not read GPU memory.".to_string());
+        }
+        let total_mib = String::from_utf8_lossy(&output.stdout)
+            .lines()
+            .filter_map(|line| line.trim().parse::<u64>().ok())
+            .max()
+            .ok_or_else(|| "No NVIDIA GPU memory was reported.".to_string())?;
+        Ok(total_mib.saturating_mul(1_000_000))
+    }
+
+    pub struct GpuEngineCounter;
+
+    impl GpuEngineCounter {
+        pub fn new() -> Result<Self, String> {
+            let output = Command::new("nvidia-smi")
+                .args(["--query-gpu=name", "--format=csv,noheader"])
+                .output()
+                .map_err(|error| format!("Could not start nvidia-smi: {error}"))?;
+            if !output.status.success() || output.stdout.is_empty() {
+                return Err("No NVIDIA GPU is available through nvidia-smi.".to_string());
+            }
+            Ok(Self)
+        }
+
+        pub fn collect_for_processes(
+            &self,
+            pids: &HashSet<u32>,
+        ) -> Result<Option<HashMap<u32, f32>>, String> {
+            let output = Command::new("nvidia-smi")
+                .args(["pmon", "-c", "1", "-s", "u"])
+                .output()
+                .map_err(|error| format!("Could not read NVIDIA process utilization: {error}"))?;
+            if !output.status.success() {
+                return Err("nvidia-smi could not read per-process GPU utilization.".to_string());
+            }
+            let mut usage_by_pid = HashMap::new();
+            for line in String::from_utf8_lossy(&output.stdout).lines() {
+                let columns: Vec<_> = line.split_whitespace().collect();
+                if columns.len() < 4 {
+                    continue;
+                }
+                let (Ok(pid), Ok(utilization)) =
+                    (columns[1].parse::<u32>(), columns[3].parse::<f32>())
+                else {
+                    continue;
+                };
+                if pids.contains(&pid) {
+                    *usage_by_pid.entry(pid).or_insert(0.0) += utilization;
+                }
+            }
+            Ok(Some(
+                usage_by_pid
+                    .into_iter()
+                    .map(|(pid, utilization)| (pid, utilization.clamp(0.0, 100.0)))
+                    .collect(),
+            ))
+        }
+    }
+}
+
+#[cfg(target_os = "linux")]
+fn gpu_memory_for_processes(pids: &HashSet<u32>) -> Result<Option<HashMap<u32, u64>>, String> {
+    let output = std::process::Command::new("nvidia-smi")
+        .args([
+            "--query-compute-apps=pid,used_gpu_memory",
+            "--format=csv,noheader,nounits",
+        ])
+        .output()
+        .map_err(|error| format!("Could not read NVIDIA process memory: {error}"))?;
+    if !output.status.success() {
+        return Err("nvidia-smi could not read per-process GPU memory.".to_string());
+    }
+
+    let mut memory_by_pid = HashMap::new();
+    for line in String::from_utf8_lossy(&output.stdout).lines() {
+        let Some((pid, memory)) = line.split_once(',') else {
+            continue;
+        };
+        let (Ok(pid), Ok(memory_mib)) = (pid.trim().parse::<u32>(), memory.trim().parse::<u64>())
+        else {
+            continue;
+        };
+        if pids.contains(&pid) {
+            *memory_by_pid.entry(pid).or_insert(0_u64) += memory_mib.saturating_mul(1_000_000);
+        }
+    }
+    Ok(Some(memory_by_pid))
+}
+
+#[cfg(windows)]
 mod gpu {
     use std::{
         collections::{HashMap, HashSet},
@@ -339,6 +443,7 @@ mod gpu {
             total_bytes = total_bytes.max(description.DedicatedVideoMemory as u64);
             index = index.saturating_add(1);
         }
+
         let reported_bytes = nvidia_smi_total_memory_bytes().unwrap_or(total_bytes);
         if reported_bytes == 0 {
             Err("No dedicated GPU memory was reported by the display adapters.".to_string())

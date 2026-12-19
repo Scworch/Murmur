@@ -29,9 +29,20 @@ const MODEL_WEIGHT_HASHES: [(&str, &str); 2] = [
         "6e0b9d9e09e2e0238e7ef3cc8a484ab387e91b90f1900bedf88bc92d7929ccfc",
     ),
 ];
+#[cfg(windows)]
 const PYTHON_INSTALL_ARCHIVE_URL: &str = "https://github.com/astral-sh/python-build-standalone/releases/download/20261215/cpython-3.12.16%2B20261215-x86_64-pc-windows-msvc-install_only_stripped.tar.gz";
+#[cfg(windows)]
 const PYTHON_INSTALL_ARCHIVE_SHA256: &str =
     "51ce1061f62891598a63d3adefd55d4e6381ac82f2d2dbc7fe352511789831da";
+#[cfg(target_os = "linux")]
+const PYTHON_INSTALL_ARCHIVE_URL: &str = "https://github.com/astral-sh/python-build-standalone/releases/download/20261215/cpython-3.12.16%2B20261215-x86_64-unknown-linux-gnu-install_only_stripped.tar.gz";
+#[cfg(target_os = "linux")]
+const PYTHON_INSTALL_ARCHIVE_SHA256: &str =
+    "482ab7e324d42b0701f9ae88a8a86e9591b84a9a89d69e91d760796474609aad";
+#[cfg(not(any(windows, target_os = "linux")))]
+const PYTHON_INSTALL_ARCHIVE_URL: &str = "";
+#[cfg(not(any(windows, target_os = "linux")))]
+const PYTHON_INSTALL_ARCHIVE_SHA256: &str = "";
 const PYTHON_INSTALL_BODY_TIMEOUT: Duration = Duration::from_secs(10 * 60);
 const QWEN_PACKAGE: &str = "qwen-asr==0.0.6";
 const CUDA_TORCH_INDEX: &str = "https://download.pytorch.org/whl/cu128";
@@ -71,10 +82,7 @@ impl QwenProvider {
     }
 
     fn python_path(&self) -> PathBuf {
-        self.runtime_directory
-            .join("venv")
-            .join("Scripts")
-            .join("python.exe")
+        virtualenv_python_path(&self.runtime_directory.join("venv"))
     }
 
     fn ensure_worker(&mut self) -> Result<&mut QwenWorker, String> {
@@ -669,13 +677,47 @@ fn find_python_interpreter(
 }
 
 fn managed_python_path(runtime_directory: &Path) -> PathBuf {
-    runtime_directory.join("python").join("python.exe")
+    #[cfg(windows)]
+    {
+        runtime_directory.join("python").join("python.exe")
+    }
+    #[cfg(target_os = "linux")]
+    {
+        runtime_directory
+            .join("python")
+            .join("bin")
+            .join("python3.12")
+    }
+    #[cfg(not(any(windows, target_os = "linux")))]
+    {
+        runtime_directory.join("python").join("python")
+    }
+}
+
+fn virtualenv_python_path(virtualenv_directory: &Path) -> PathBuf {
+    #[cfg(windows)]
+    {
+        virtualenv_directory.join("Scripts").join("python.exe")
+    }
+    #[cfg(target_os = "linux")]
+    {
+        virtualenv_directory.join("bin").join("python")
+    }
+    #[cfg(not(any(windows, target_os = "linux")))]
+    {
+        virtualenv_directory.join("bin").join("python")
+    }
 }
 
 fn install_managed_python(
     runtime_directory: &Path,
     progress_callback: Option<&QwenProgressCallback>,
 ) -> Result<(), String> {
+    if PYTHON_INSTALL_ARCHIVE_URL.is_empty() {
+        return Err(
+            "The managed Qwen Python runtime is supported on Windows and Linux only.".to_string(),
+        );
+    }
     fs::create_dir_all(runtime_directory)
         .map_err(|error| format!("Could not create the Qwen runtime directory: {error}"))?;
     let staging_directory = runtime_directory.join(format!(
@@ -713,7 +755,7 @@ fn install_managed_python(
             .unpack(&staging_directory)
             .map_err(|error| format!("Could not extract the managed Python runtime: {error}"))?;
 
-        let staged_python = staging_directory.join("python").join("python.exe");
+        let staged_python = managed_python_path(&staging_directory);
         if !verify_python(&staged_python) {
             return Err(
                 "The Python runtime archive did not contain a working Python 3.12 interpreter."
@@ -942,7 +984,14 @@ fn cuda_driver_available() -> bool {
     {
         Path::new(r"C:\Windows\System32\nvcuda.dll").is_file()
     }
-    #[cfg(not(windows))]
+    #[cfg(target_os = "linux")]
+    {
+        Command::new("nvidia-smi")
+            .args(["--query-gpu=name", "--format=csv,noheader"])
+            .output()
+            .is_ok_and(|output| output.status.success() && !output.stdout.is_empty())
+    }
+    #[cfg(not(any(windows, target_os = "linux")))]
     {
         false
     }

@@ -9,6 +9,11 @@ export async function getBuildInfo(): Promise<BuildInfo> {
   return invoke<BuildInfo>('get_build_info')
 }
 
+export async function getAutoUpdateSupport(): Promise<boolean> {
+  if (!isTauri()) return false
+  return invoke<boolean>('get_auto_update_support')
+}
+
 export async function getRuntimeStatus(): Promise<RuntimeStatus> {
   if (!isTauri()) {
     throw new Error('Runtime status is available only in the Murmur desktop app.')
@@ -25,14 +30,14 @@ export async function configureWindowBehavior(
   await invoke('configure_window_behavior', { closeToTray, minimizeToTray })
 }
 
-export async function getStartWithWindows(): Promise<boolean> {
+export async function getStartAtLogin(): Promise<boolean> {
   if (!isTauri()) throw new Error('Startup settings are available only in the Murmur desktop app.')
-  return invoke<boolean>('get_start_with_windows')
+  return invoke<boolean>('get_start_at_login')
 }
 
-export async function setStartWithWindows(enabled: boolean): Promise<boolean> {
+export async function setStartAtLogin(enabled: boolean): Promise<boolean> {
   if (!isTauri()) throw new Error('Startup settings are available only in the Murmur desktop app.')
-  return invoke<boolean>('set_start_with_windows', { enabled })
+  return invoke<boolean>('set_start_at_login', { enabled })
 }
 
 export async function toggleCaptureOverlay(): Promise<void> {

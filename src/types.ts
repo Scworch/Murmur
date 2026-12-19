@@ -87,7 +87,7 @@ export interface AppSettings {
   modelUnloadDelaySeconds: number
   maxLlmRamPercent: number
   startMinimized: boolean
-  startWithWindows: boolean
+  startAtLogin: boolean
   closeToTray: boolean
   minimizeToTray: boolean
   globalShortcut: string

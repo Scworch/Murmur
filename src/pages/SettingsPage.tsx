@@ -22,8 +22,8 @@ import {
 } from '../commands/asr'
 import {
   configureWindowBehavior,
-  getStartWithWindows,
-  setStartWithWindows,
+  getStartAtLogin,
+  setStartAtLogin,
 } from '../commands/runtime'
 
 interface SettingsPageProps {
@@ -33,6 +33,12 @@ interface SettingsPageProps {
   buildInfoStatus: LoadStatus
   buildInfo: BuildInfo | null
   buildInfoError: string | null
+  updateStatus: 'checking' | 'up-to-date' | 'available' | 'installing' | 'unavailable' | 'unsupported' | 'error'
+  updateVersion: string | null
+  updateProgress: number | null
+  updateError: string | null
+  onCheckForUpdates: () => Promise<void>
+  onInstallUpdate: () => Promise<void>
   asrStatus: AsrStatus
   asrStatusState: LoadStatus
   asrCapabilities: AsrCapabilities | null
@@ -122,6 +128,12 @@ export function SettingsPage({
   buildInfoStatus,
   buildInfo,
   buildInfoError,
+  updateStatus,
+  updateVersion,
+  updateProgress,
+  updateError,
+  onCheckForUpdates,
+  onInstallUpdate,
   asrStatus,
   asrStatusState,
   asrCapabilities,
@@ -150,10 +162,10 @@ export function SettingsPage({
   useEffect(() => {
     if (!isDesktopApp) return
     let active = true
-    void getStartWithWindows()
+    void getStartAtLogin()
       .then((enabled) => {
-        if (active && enabled !== settings.startWithWindows) {
-          onSettingsChange({ startWithWindows: enabled })
+        if (active && enabled !== settings.startAtLogin) {
+          onSettingsChange({ startAtLogin: enabled })
         }
       })
       .catch((reason: unknown) => {
@@ -162,7 +174,7 @@ export function SettingsPage({
     return () => {
       active = false
     }
-  }, [isDesktopApp, onSettingsChange, settings.startWithWindows])
+  }, [isDesktopApp, onSettingsChange, settings.startAtLogin])
 
   useEffect(() => {
     if (!isDesktopApp) return
@@ -620,18 +632,18 @@ export function SettingsPage({
               </select>
             </AudioSettingRow>
             <AudioSettingRow
-              label="Start with Windows"
-              detail="Create a Windows startup shortcut for Murmur."
+              label={navigator.userAgent.includes('Windows') ? 'Start with Windows' : 'Start at login'}
+              detail="Start Murmur automatically when you sign in."
             >
               <input
                 type="checkbox"
-                checked={settings.startWithWindows}
+                checked={settings.startAtLogin}
                 disabled={!isDesktopApp}
                 onChange={(event) => {
                   const enabled = event.currentTarget.checked
-                  void setStartWithWindows(enabled)
+                  void setStartAtLogin(enabled)
                     .then((saved) => {
-                      onSettingsChange({ startWithWindows: saved })
+                      onSettingsChange({ startAtLogin: saved })
                       setStartupError(null)
                     })
                     .catch((reason: unknown) => setStartupError(reason instanceof Error ? reason.message : String(reason)))
@@ -778,6 +790,66 @@ export function SettingsPage({
               tone={loadTone(buildInfoStatus)}
             />
           </dl>
+          <header className="settings-section-heading settings-subsection-heading">
+            <h2>{t('Software updates')}</h2>
+            <p>{t('Check GitHub for a signed Murmur update.')}</p>
+          </header>
+          <SettingRow
+            label="Update status"
+            value={updateStatus === 'available' && updateVersion
+              ? `${t('Version available')}: ${updateVersion}`
+              : updateStatus === 'checking'
+                ? 'Checking for updates'
+                : updateStatus === 'up-to-date'
+                  ? 'Murmur is up to date'
+                  : updateStatus === 'installing'
+                    ? updateProgress === null
+                      ? 'Downloading update'
+                      : `Downloading update: ${updateProgress}%`
+                    : updateStatus === 'unavailable'
+                      ? 'Update checks are disabled in development builds'
+                      : updateStatus === 'unsupported'
+                        ? 'Automatic updates are not supported for this package'
+                      : 'Update check failed'}
+            detail={updateError ?? (updateStatus === 'unsupported'
+              ? 'Use your package manager to update this installation.'
+              : 'Updates are downloaded from the official GitHub release and verified before installation.')}
+            tone={updateStatus === 'error'
+              ? 'error'
+              : updateStatus === 'available' || updateStatus === 'installing'
+                ? 'loading'
+                : updateStatus === 'up-to-date'
+                  ? 'ready'
+                  : 'muted'}
+          />
+          <div className="settings-controls">
+            <div className="settings-control-row">
+              <div className="settings-control-copy">
+                <strong>{t('Update actions')}</strong>
+                <small>{t('Update checks run automatically when Murmur starts.')}</small>
+              </div>
+              <div className="settings-control-input">
+                <button
+                  type="button"
+                  className="refresh-devices-button"
+                  disabled={!isDesktopApp || updateStatus === 'checking' || updateStatus === 'installing' || updateStatus === 'unavailable' || updateStatus === 'unsupported'}
+                  onClick={() => { void onCheckForUpdates() }}
+                >
+                  {t('Check now')}
+                </button>
+                {updateStatus === 'available' ? (
+                  <button
+                    type="button"
+                    className="refresh-devices-button"
+                    disabled={!isDesktopApp}
+                    onClick={() => { void onInstallUpdate() }}
+                  >
+                    {t('Install update')}
+                  </button>
+                ) : null}
+              </div>
+            </div>
+          </div>
         </section>
       </div>
     </div>

@@ -10,6 +10,8 @@
     "sql:allow-execute",
     "store:default",
     "global-shortcut:default",
-    "dialog:allow-open"
+    "dialog:allow-open",
+    "updater:default",
+    "process:allow-restart"
   ]
 }

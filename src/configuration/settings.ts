@@ -30,7 +30,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   modelUnloadDelaySeconds: 3,
   maxLlmRamPercent: 75,
   startMinimized: false,
-  startWithWindows: false,
+  startAtLogin: false,
   closeToTray: true,
   minimizeToTray: false,
   globalShortcut: 'Control+Shift+Space',
@@ -39,9 +39,9 @@ export const DEFAULT_SETTINGS: AppSettings = {
 class SettingsStore {
   private store: Store | null = null
 
-  async load(): Promise<Partial<AppSettings>> {
+  async load(): Promise<Partial<AppSettings> & { startWithWindows?: boolean }> {
     this.store = await Store.load('murmur-settings.json')
-    const value = await this.store.get<AppSettings>('settings')
+    const value = await this.store.get<AppSettings & { startWithWindows?: boolean }>('settings')
     return value ?? {}
   }
 

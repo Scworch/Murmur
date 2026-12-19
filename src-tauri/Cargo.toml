@@ -1,12 +1,12 @@
 [package]
 name = "murmur"
-version = "0.2.13"
+version = "0.2.14"
 description = "Local voice capture, transcription, and coding task creation"
 authors = ["Scworch"]
 license = ""
 repository = "https://github.com/Scworch/Murmur"
 edition = "2024"
-rust-version = "1.92"
+rust-version = "1.94"
 
 # See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html
 
@@ -27,6 +27,7 @@ tauri-plugin-sql = { version = "2.6.0", features = ["sqlite"] }
 tauri-plugin-store = "2.5.1"
 tauri-plugin-global-shortcut = "2.4.1"
 tauri-plugin-single-instance = "2.5.5"
+tauri-plugin-process = "2"
 cpal = { version = "0.18.2", features = ["realtime"] }
 rubato = "0.16.2"
 crossbeam-queue = "0.3.12"
@@ -43,6 +44,7 @@ tokio = { version = "1", features = ["macros", "sync"] }
 flate2 = "1"
 tar = "0.4"
 zip = { version = "2.4.2", default-features = false, features = ["deflate"] }
+tauri-plugin-updater = "2.9.0"
 
 [target."cfg(windows)".dependencies]
 hypomnesis = { version = "0.2.16", default-features = false, features = ["dxgi", "pdh"] }
@@ -50,6 +52,10 @@ mslnk = "0.1.8"
 sysinfo = { version = "0.37.2", default-features = false, features = ["system"] }
 windows = { version = "0.62.2", features = ["Win32_Graphics_Dxgi", "Win32_Graphics_Dxgi_Common", "Win32_System_Performance"] }
 whisper-rs = { version = "0.16.0", default-features = false, features = ["cuda"] }
+
+[target."cfg(target_os = \"linux\")".dependencies]
+sysinfo = { version = "0.37.2", default-features = false, features = ["system"] }
+zstd = "0.13"
 
 [target."cfg(not(windows))".dependencies]
 whisper-rs = { version = "0.16.0", default-features = false }
