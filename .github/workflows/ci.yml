@@ -9,6 +9,7 @@ on:
 jobs:
   linux:
     runs-on: ubuntu-24.04
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -16,6 +17,10 @@ jobs:
           node-version: 24
           cache: npm
       - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri -> target
+          shared-key: linux
       - name: Install Linux build dependencies
         run: |
           sudo apt-get update
@@ -33,6 +38,7 @@ jobs:
 
   windows:
     runs-on: windows-2022
+    timeout-minutes: 60
     env:
       CMAKE_GENERATOR: Visual Studio 17 2022
       LIBCLANG_PATH: C:\Program Files\LLVM\bin
@@ -43,6 +49,10 @@ jobs:
           node-version: 24
           cache: npm
       - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri -> target
+          shared-key: windows
       - name: Install CUDA Toolkit for Windows Whisper
         uses: Jimver/cuda-toolkit@6008063726ffe3309d1b22e413d9e88fed91a2f2
         with:
