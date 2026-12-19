@@ -4,6 +4,8 @@ import {
   mkdirSync,
   readFileSync,
   readdirSync,
+  rmSync,
+  statSync,
   writeFileSync,
 } from 'node:fs'
 import { homedir } from 'node:os'
@@ -25,19 +27,54 @@ if (!existsSync(keyPath)) {
   throw new Error(`Tauri signing key not found at ${keyPath}. The key must remain private and outside the repository.`)
 }
 if (!existsSync(releaseDirectory)) mkdirSync(releaseDirectory, { recursive: true })
-if (readdirSync(releaseDirectory).length > 0) {
-  throw new Error(`Release staging directory is not empty: ${releaseDirectory}`)
-}
 
-execFileSync('gh', [
+const release = JSON.parse(execFileSync('gh', [
   'release',
-  'download',
+  'view',
   tag,
   '--repo',
   'Scworch/Murmur',
-  '--dir',
-  releaseDirectory,
-], { stdio: 'inherit' })
+  '--json',
+  'assets',
+], { encoding: 'utf8' }))
+const windowsAsset = release.assets.find((asset) => /-setup\.exe$/i.test(asset.name))
+const linuxAsset = release.assets.find((asset) => /\.AppImage$/i.test(asset.name))
+if (!windowsAsset || !linuxAsset) {
+  throw new Error('Draft release must contain a Windows NSIS setup executable and a Linux AppImage.')
+}
+
+for (const asset of [windowsAsset, linuxAsset]) {
+  const assetPath = join(releaseDirectory, asset.name)
+  if (existsSync(assetPath) && statSync(assetPath).size === asset.size) continue
+  if (existsSync(assetPath)) rmSync(assetPath)
+
+  let downloaded = false
+  for (let attempt = 1; attempt <= 3 && !downloaded; attempt += 1) {
+    try {
+      execFileSync('gh', [
+        'release',
+        'download',
+        tag,
+        '--repo',
+        'Scworch/Murmur',
+        '--pattern',
+        asset.name,
+        '--dir',
+        releaseDirectory,
+        '--clobber',
+      ], { stdio: 'inherit' })
+      if (statSync(assetPath).size !== asset.size) {
+        throw new Error(`Downloaded size mismatch for ${asset.name}.`)
+      }
+      downloaded = true
+    } catch (error) {
+      if (existsSync(assetPath)) rmSync(assetPath)
+      if (attempt === 3) throw error
+      console.warn(`Download attempt ${attempt}/3 failed for ${asset.name}; retrying.`)
+      await new Promise((resolve) => setTimeout(resolve, attempt * 2000))
+    }
+  }
+}
 
 function listFiles(directory) {
   return readdirSync(directory, { withFileTypes: true }).flatMap((entry) => {
