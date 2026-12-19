@@ -66,7 +66,7 @@ jobs:
             The release is initially a draft. Run `npm run release:finalize -- ${{ github.event.inputs.release_tag || github.ref_name }}` from a trusted local machine with the Murmur signing key to sign the update bundles, attach `latest.json`, and publish it. The private key is not uploaded to GitHub Actions.
           releaseDraft: true
           prerelease: false
-          includeUpdaterJson: false
+          uploadUpdaterJson: false
       - name: Build Windows release packages
         if: matrix.os == 'windows'
         uses: tauri-apps/tauri-action@v1
@@ -84,4 +84,4 @@ jobs:
             The release is initially a draft. Run `npm run release:finalize -- ${{ github.event.inputs.release_tag || github.ref_name }}` from a trusted local machine with the Murmur signing key to sign the update bundles, attach `latest.json`, and publish it. The private key is not uploaded to GitHub Actions.
           releaseDraft: true
           prerelease: false
-          includeUpdaterJson: false
+          uploadUpdaterJson: false
