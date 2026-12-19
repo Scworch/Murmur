@@ -1,6 +1,6 @@
 [package]
 name = "murmur"
-version = "0.2.10"
+version = "0.2.11"
 description = "Local voice capture, transcription, and coding task creation"
 authors = ["Scworch"]
 license = ""

@@ -17,6 +17,11 @@ const INITIAL_AUDIO_STATUS: AudioStatus = {
   channels: null,
 }
 
+interface CaptureOverlayState {
+  audioStatus: AudioStatus
+  captureStarting: boolean
+}
+
 function CaptureOverlayContent({ preferenceError }: { preferenceError: string | null }) {
   const t = useTranslate()
   const [audioStatus, setAudioStatus] = useState(INITIAL_AUDIO_STATUS)
@@ -36,9 +41,20 @@ function CaptureOverlayContent({ preferenceError }: { preferenceError: string | 
       listen<string>('capture-control-error', (event) => {
         if (active) setError(event.payload)
       }),
+      listen<CaptureOverlayState>('capture-overlay-state', (event) => {
+        if (!active) return
+        setAudioStatus(event.payload.audioStatus)
+        setCaptureStarting(event.payload.captureStarting)
+      }),
     ]).then((stops) => {
-      if (active) unlisteners.push(...stops)
-      else stops.forEach((stop) => stop())
+      if (active) {
+        unlisteners.push(...stops)
+        void emitTo('main', 'capture-overlay-state-request').catch((reason: unknown) => {
+          setError(reason instanceof Error ? reason.message : String(reason))
+        })
+      } else {
+        stops.forEach((stop) => stop())
+      }
     }).catch((reason: unknown) => {
       if (active) setError(reason instanceof Error ? reason.message : String(reason))
     })
@@ -98,6 +114,10 @@ function CaptureOverlayContent({ preferenceError }: { preferenceError: string | 
               : t(capturing ? 'Stop capture' : 'Start capture')}
         </span>
       </button>
+      <p className="capture-overlay-input">
+        <span>{t('Microphone')}</span>
+        <strong>{audioStatus.deviceName ?? t(captureStarting ? 'Waiting for microphone' : 'Not active')}</strong>
+      </p>
       {error || preferenceError ? (
         <p className="capture-overlay-error" role="alert">{t(error ?? preferenceError ?? '')}</p>
       ) : null}

@@ -1485,6 +1485,25 @@ body:has(.capture-overlay-root) #root {
   opacity: .8;
 }
 
+.capture-overlay-input {
+  display: flex;
+  min-width: 0;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 0;
+  color: var(--muted);
+  font-size: 10px;
+}
+
+.capture-overlay-input strong {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text);
+  font-weight: 550;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .capture-overlay-error {
   overflow: hidden;
   margin: 0;

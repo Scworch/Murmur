@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { isTauri } from '@tauri-apps/api/core'
-import { emit, listen } from '@tauri-apps/api/event'
+import { emit, emitTo, listen } from '@tauri-apps/api/event'
 import './App.css'
 import { Sidebar } from './components/Sidebar'
 import { HomePage } from './pages/HomePage'
@@ -23,14 +23,13 @@ import {
   setModelManagerActive,
   type LlmProgressPayload,
 } from './commands/llm'
-import { configureRecordingHotkey } from './commands/audio'
+import { configureRecordingHotkey, getAudioStatus } from './commands/audio'
 import { getCurrentWindow } from '@tauri-apps/api/window'
 import { DEFAULT_SETTINGS, settingsStore } from './configuration/settings'
 import { useAudioEngine } from './hooks/useAudioEngine'
 import { useAsr } from './hooks/useAsr'
 import { useResourceMetrics } from './hooks/useResourceMetrics'
 import { useElementPicker } from './hooks/useElementPicker'
-import { CaptureOverlay } from './components/CaptureOverlay'
 import type {
   BuildInfo,
   LoadStatus,
@@ -386,23 +385,35 @@ function MainApp() {
     let sessionId: number | null = null
     let audioStarted = false
     try {
-      if (!asrStatusRef.current.modelLoaded) {
-        if (!appSettings.sequentialModelLoading || !asrStatusRef.current.modelDownloaded) {
+      const initialAsrStatus = await getAsrStatus()
+      if (!initialAsrStatus.modelLoaded) {
+        if (!appSettings.sequentialModelLoading || !initialAsrStatus.modelDownloaded) {
           throw new Error('Load the selected speech model in Settings before starting capture.')
         }
-        await loadAsrModel(appSettings.asrBackend)
+
+        let loadRequestError: unknown = null
+        if (initialAsrStatus.state !== 'loading') {
+          void loadAsrModel(appSettings.asrBackend).catch((reason: unknown) => {
+            loadRequestError = reason
+          })
+        }
+
         const deadline = Date.now() + 3 * 60 * 1000
+        let modelLoaded = false
         while (Date.now() < deadline && !captureStartCancelledRef.current) {
+          if (loadRequestError) throw loadRequestError
           const current = await getAsrStatus()
-          if (current.modelLoaded) break
+          if (current.modelLoaded) {
+            modelLoaded = true
+            break
+          }
           if (current.state === 'error' || current.error) {
             throw new Error(current.error || current.detail)
           }
           await new Promise<void>((resolve) => window.setTimeout(resolve, 350))
         }
         if (captureStartCancelledRef.current) return
-        const current = await getAsrStatus()
-        if (!current.modelLoaded) {
+        if (!modelLoaded) {
           throw new Error('Speech model loading did not finish within 3 minutes.')
         }
       }
@@ -514,30 +525,45 @@ function MainApp() {
   useEffect(() => {
     if (!isDesktopApp) return
     let active = true
-    let unlisten: (() => void) | undefined
-    void listen('capture-overlay-toggle', () => {
-      if (captureStartingRef.current) {
-        captureStartCancelledRef.current = true
-        return
-      }
-      const recording = activeSessionRef.current !== null || audio.status.state === 'capturing'
-      const action = recording ? stopRecording : startRecording
-      void action().catch((reason: unknown) => {
-        const message = reason instanceof Error ? reason.message : String(reason)
-        setRuntimeError(message)
-        void emit('capture-control-error', message).catch((emitError: unknown) => {
-          console.error('Could not send the capture error to the overlay.', emitError)
+    let unlisten: Array<() => void> = []
+    void Promise.all([
+      listen('capture-overlay-toggle', () => {
+        if (captureStartingRef.current) {
+          captureStartCancelledRef.current = true
+          return
+        }
+        const recording = activeSessionRef.current !== null || audio.status.state === 'capturing'
+        const action = recording ? stopRecording : startRecording
+        void action().catch((reason: unknown) => {
+          const message = reason instanceof Error ? reason.message : String(reason)
+          setRuntimeError(message)
+          void emit('capture-control-error', message).catch((emitError: unknown) => {
+            console.error('Could not send the capture error to the overlay.', emitError)
+          })
         })
-      })
-    }).then((stop) => {
-      if (active) unlisten = stop
-      else stop()
+      }),
+      listen('capture-overlay-state-request', () => {
+        void getAudioStatus()
+          .then((audioStatus) => emitTo('capture-overlay', 'capture-overlay-state', {
+            audioStatus,
+            captureStarting: captureStartingRef.current,
+          }))
+          .catch((reason: unknown) => {
+            const message = reason instanceof Error ? reason.message : String(reason)
+            void emitTo('capture-overlay', 'capture-control-error', message).catch((emitError: unknown) => {
+              console.error('Could not send the overlay status error.', emitError)
+            })
+          })
+      }),
+    ]).then((stops) => {
+      if (active) unlisten = stops
+      else stops.forEach((stop) => stop())
     }).catch((reason: unknown) => {
       if (active) setRuntimeError(reason instanceof Error ? reason.message : String(reason))
     })
     return () => {
       active = false
-      unlisten?.()
+      unlisten.forEach((stop) => stop())
     }
   }, [audio.status.state, isDesktopApp, startRecording, stopRecording])
 
@@ -737,14 +763,6 @@ function App() {
     window.addEventListener('contextmenu', preventContextMenu)
     return () => window.removeEventListener('contextmenu', preventContextMenu)
   }, [])
-
-  if (
-    isTauri()
-    && (getCurrentWindow().label === 'capture-overlay'
-      || new URLSearchParams(window.location.search).has('capture-overlay'))
-  ) {
-    return <CaptureOverlay />
-  }
   return <MainApp />
 }
 

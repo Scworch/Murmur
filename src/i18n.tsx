@@ -269,6 +269,8 @@ const russianMessages: Record<string, string> = {
   'Download failed': 'Ошибка загрузки',
   'Capture active': 'Захват активен',
   'Capture stopped': 'Захват остановлен',
+  'Waiting for microphone': 'Ожидание микрофона',
+  'Not active': 'Не активен',
   'Ready to capture': 'Готово к захвату',
   'Input unavailable': 'Устройство ввода недоступно',
   'Audio remains local and is not written to disk.': 'Аудио обрабатывается локально и не записывается на диск.',

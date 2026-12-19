@@ -109,7 +109,7 @@ fn toggle_capture_overlay(app: tauri::AppHandle) -> Result<(), String> {
     tauri::WebviewWindowBuilder::new(
         &app,
         "capture-overlay",
-        tauri::WebviewUrl::App("index.html".into()),
+        tauri::WebviewUrl::App("capture-overlay.html".into()),
     )
     .background_color(tauri::webview::Color(15, 18, 21, 255))
     .title("Murmur Capture")
