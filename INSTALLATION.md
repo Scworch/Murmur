@@ -33,12 +33,12 @@ The release installer is not Authenticode-signed. Windows SmartScreen may show a
 
 ## Linux
 
-The supported release target is x86_64 Linux, built on Ubuntu 22.04. Releases provide an AppImage and a Debian package:
+The supported release target is x86_64 Linux, built on Ubuntu 24.04. Use Ubuntu 24.04 or a compatible newer distribution; the bundled ONNX Runtime requires newer system libraries than Ubuntu 22.04 provides. Releases provide an AppImage and a Debian package:
 
 - Use the **AppImage** for signed in-app updates. Keep the `.AppImage` file in a writable location and launch it directly.
 - Use the **`.deb`** package for Debian/Ubuntu package-managed installation. Updates for `.deb` installations are installed manually through the package manager; the Tauri in-app updater applies to AppImage installations.
 
-Murmur requires a desktop session, WebKitGTK 4.1, and an audio input device. The Debian package declares its system dependencies. For AppImage, install the host's WebKitGTK 4.1 and AppIndicator runtime packages if your distribution does not provide them. AppImage launch may also require FUSE 2 compatibility (`libfuse2` on Ubuntu 22.04).
+Murmur requires a desktop session, WebKitGTK 4.1, and an audio input device. The Debian package declares its system dependencies. For AppImage, install the host's WebKitGTK 4.1 and AppIndicator runtime packages if your distribution does not provide them. AppImage launch may also require FUSE 2 compatibility (`libfuse2` on Ubuntu 24.04).
 
 Speech recognition and local runtime behavior:
 
@@ -62,7 +62,7 @@ npm run tauri:build
 
 The Tauri configuration produces MSI and NSIS packages under `src-tauri\target\release\bundle\`. Update bundles are signed separately by the local release finalization script; this does not add Authenticode signing.
 
-On Ubuntu 22.04, install Node.js/npm, Rust stable, and the Linux desktop build dependencies, then run:
+On Ubuntu 24.04, install Node.js/npm, Rust stable, and the Linux desktop build dependencies, then run:
 
 ```bash
 sudo apt-get install build-essential curl file libasound2-dev \
