@@ -40,6 +40,7 @@ interface HomePageProps {
   microphone: AppSettings['microphone']
   onStartCapture: () => Promise<void>
   onStopCapture: () => Promise<void>
+  onCancelCapturePreparation: () => Promise<void>
   captureStarting: boolean
   onOpenCaptureOverlay: () => Promise<void>
   recordingMode: AppSettings['recordingMode']
@@ -125,6 +126,7 @@ export function HomePage({
   microphone,
   onStartCapture,
   onStopCapture,
+  onCancelCapturePreparation,
   captureStarting,
   onOpenCaptureOverlay,
   recordingMode,
@@ -206,6 +208,11 @@ export function HomePage({
   const level = Math.min(1, Math.max(0, audioMeter?.peak ?? 0))
   const canStart = isDesktopApp && audioDeviceStatus !== 'loading' && audioDevices.length > 0
   const toggleCapture = () => {
+    if (captureStarting) {
+      void onCancelCapturePreparation()
+        .catch(() => undefined)
+      return
+    }
     void (capturing ? onStopCapture() : onStartCapture()).catch(() => undefined)
   }
 
@@ -353,9 +360,9 @@ export function HomePage({
             <button
               type="button"
               className={`record-button${capturing ? ' is-recording' : ''}`}
-              disabled={captureStarting || (!capturing && !canStart)}
+              disabled={!captureStarting && !capturing && !canStart}
               onClick={toggleCapture}
-              title={t(capturing ? 'Stop microphone capture' : 'Start microphone capture')}
+              title={t(captureStarting ? 'Cancel capture preparation' : capturing ? 'Stop microphone capture' : 'Start microphone capture')}
               data-debug-name="Page / Home / Capture control"
             >
               {captureStarting
@@ -363,7 +370,7 @@ export function HomePage({
                 : <Icon name={capturing ? 'stop' : 'record'} size={18} />}
               <span>
                 {captureStarting
-                  ? t(asrStatus.state === 'loading' ? 'Loading speech model…' : 'Preparing capture…')
+                  ? t('Cancel preparation')
                   : t(capturing ? 'Stop capture' : 'Start capture')}
               </span>
             </button>

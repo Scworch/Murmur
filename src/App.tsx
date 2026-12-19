@@ -1,9 +1,13 @@
-import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { isTauri } from '@tauri-apps/api/core'
 import { emit, listen } from '@tauri-apps/api/event'
 import './App.css'
 import { Sidebar } from './components/Sidebar'
 import { HomePage } from './pages/HomePage'
+import { SessionsPage } from './pages/SessionsPage'
+import { ThoughtsPage } from './pages/ThoughtsPage'
+import { SettingsPage } from './pages/SettingsPage'
+import { ProjectsPage } from './pages/ProjectsPage'
 import { ResourceStatusBar } from './components/ResourceStatusBar'
 import { InterfaceLanguageProvider } from './components/InterfaceLanguageProvider'
 import {
@@ -12,7 +16,7 @@ import {
   initializeDatabase,
 } from './database/client'
 import { configureWindowBehavior, getBuildInfo, toggleCaptureOverlay } from './commands/runtime'
-import { getAsrStatus, setAsrModelDirectory } from './commands/asr'
+import { getAsrStatus, setAsrModelDirectory, waitForAsrIdle } from './commands/asr'
 import {
   getLlmModelRuntimeStatus,
   getModelManagerStatus,
@@ -36,11 +40,6 @@ import type {
   RuntimeInstallProgress,
 } from './types'
 
-const SessionsPage = lazy(() => import('./pages/SessionsPage').then((module) => ({ default: module.SessionsPage })))
-const ThoughtsPage = lazy(() => import('./pages/ThoughtsPage').then((module) => ({ default: module.ThoughtsPage })))
-const SettingsPage = lazy(() => import('./pages/SettingsPage').then((module) => ({ default: module.SettingsPage })))
-const ProjectsPage = lazy(() => import('./pages/ProjectsPage').then((module) => ({ default: module.ProjectsPage })))
-
 function MainApp() {
   const [page, setPage] = useState<Page>('home')
   const [isDesktopApp] = useState(() => isTauri())
@@ -60,11 +59,21 @@ function MainApp() {
   const [buildInfoStatus, setBuildInfoStatus] = useState<LoadStatus>(isDesktopApp ? 'loading' : 'unavailable')
   const [buildInfo, setBuildInfo] = useState<BuildInfo | null>(null)
   const [buildInfoError, setBuildInfoError] = useState<string | null>(null)
-  const [activeSessionId, setActiveSessionId] = useState<number | null>(null)
+  const activeSessionRef = useRef<number | null>(null)
   const recordingStartedAt = useRef<number | null>(null)
   const captureStartingRef = useRef(false)
+  const captureStartCancelledRef = useRef(false)
   const audio = useAudioEngine(isDesktopApp, appSettings)
-  const asr = useAsr(isDesktopApp, activeSessionId)
+  const asr = useAsr(isDesktopApp, activeSessionRef)
+  const asrStatusRef = useRef(asr.status)
+  useEffect(() => {
+    asrStatusRef.current = asr.status
+  }, [asr.status])
+  const { clearTranscripts, flushTranscriptWrites, finalTranscript } = asr
+  const loadAsrModel = asr.load
+  const unloadAsrModel = asr.unload
+  const startAudioCapture = audio.start
+  const stopAudioCapture = audio.stop
   const resourceMetrics = useResourceMetrics(isDesktopApp)
   const elementPicker = useElementPicker(page, appSettings.interfaceLanguage)
   const selectAsrProvider = asr.selectProvider
@@ -368,20 +377,22 @@ function MainApp() {
   }, [isDesktopApp])
 
   const startRecording = useCallback(async () => {
-    if (activeSessionId !== null || captureStartingRef.current) return
+    if (activeSessionRef.current !== null || captureStartingRef.current) return
     captureStartingRef.current = true
+    captureStartCancelledRef.current = false
     setCaptureStarting(true)
     setRuntimeError(null)
+    clearTranscripts()
     let sessionId: number | null = null
     let audioStarted = false
     try {
-      if (!asr.status.modelLoaded) {
-        if (!appSettings.sequentialModelLoading || !asr.status.modelDownloaded) {
+      if (!asrStatusRef.current.modelLoaded) {
+        if (!appSettings.sequentialModelLoading || !asrStatusRef.current.modelDownloaded) {
           throw new Error('Load the selected speech model in Settings before starting capture.')
         }
-        await asr.load(appSettings.asrBackend)
-        const deadline = Date.now() + 10 * 60 * 1000
-        while (Date.now() < deadline) {
+        await loadAsrModel(appSettings.asrBackend)
+        const deadline = Date.now() + 3 * 60 * 1000
+        while (Date.now() < deadline && !captureStartCancelledRef.current) {
           const current = await getAsrStatus()
           if (current.modelLoaded) break
           if (current.state === 'error' || current.error) {
@@ -389,11 +400,13 @@ function MainApp() {
           }
           await new Promise<void>((resolve) => window.setTimeout(resolve, 350))
         }
+        if (captureStartCancelledRef.current) return
         const current = await getAsrStatus()
         if (!current.modelLoaded) {
-          throw new Error('Speech model loading did not finish within 10 minutes.')
+          throw new Error('Speech model loading did not finish within 3 minutes.')
         }
       }
+      if (captureStartCancelledRef.current) return
 
       const title = `Recording ${new Date().toLocaleString(appSettings.interfaceLanguage === 'ru' ? 'ru-RU' : 'en-US')}`
       sessionId = await createRecordingSession(
@@ -403,54 +416,94 @@ function MainApp() {
         appSettings.asrBackend,
         appSettings.activeProjectId,
       )
-      await audio.start()
+      activeSessionRef.current = sessionId
+      await startAudioCapture()
       audioStarted = true
       await setModelManagerActive('asr')
-      setActiveSessionId(sessionId)
       recordingStartedAt.current = Date.now()
+      if (captureStartCancelledRef.current) {
+        await stopAudioCapture()
+        await waitForAsrIdle()
+        await flushTranscriptWrites()
+        await finishRecordingSession(sessionId, 0)
+        activeSessionRef.current = null
+        await setModelManagerActive('none')
+        recordingStartedAt.current = null
+      }
     } catch (reason) {
-      if (audioStarted) await audio.stop().catch((stopError: unknown) => {
+      if (audioStarted) await stopAudioCapture().catch((stopError: unknown) => {
         console.error('Could not stop audio after capture startup failed.', stopError)
       })
-      if (sessionId !== null) await finishRecordingSession(sessionId, 0).catch((finishError: unknown) => {
-        console.error('Could not close the failed recording session.', finishError)
-      })
+      let transcriptSaveError: string | null = null
+      if (sessionId !== null) {
+        try {
+          await waitForAsrIdle()
+          await new Promise<void>((resolve) => window.setTimeout(resolve, 100))
+          await flushTranscriptWrites()
+        } catch (saveError) {
+          transcriptSaveError = saveError instanceof Error ? saveError.message : String(saveError)
+        }
+        activeSessionRef.current = null
+        await finishRecordingSession(sessionId, 0).catch((finishError: unknown) => {
+          console.error('Could not close the failed recording session.', finishError)
+        })
+      }
       await setModelManagerActive('none').catch((managerError: unknown) => {
         console.error('Could not reset the model manager after capture startup failed.', managerError)
       })
       const message = reason instanceof Error ? reason.message : String(reason)
-      setRuntimeError(message)
+      setRuntimeError(transcriptSaveError
+        ? `${message} Transcript save also failed: ${transcriptSaveError}`
+        : message)
       throw reason
     } finally {
       captureStartingRef.current = false
+      captureStartCancelledRef.current = false
       setCaptureStarting(false)
     }
   }, [
-    activeSessionId,
     appSettings,
-    audio,
-    asr,
+    clearTranscripts,
+    flushTranscriptWrites,
+    loadAsrModel,
+    startAudioCapture,
+    stopAudioCapture,
   ])
 
   const stopRecording = useCallback(async () => {
-    await audio.stop()
-    if (activeSessionId !== null) {
+    if (captureStartingRef.current) {
+      captureStartCancelledRef.current = true
+      return
+    }
+    await stopAudioCapture()
+    const sessionId = activeSessionRef.current
+    let transcriptionError: unknown = null
+    if (sessionId !== null) {
       const durationSeconds = recordingStartedAt.current
         ? Math.max(1, Math.round((Date.now() - recordingStartedAt.current) / 1000))
         : 0
-      await finishRecordingSession(activeSessionId, durationSeconds)
-      setActiveSessionId(null)
+      try {
+        await waitForAsrIdle()
+        await new Promise<void>((resolve) => window.setTimeout(resolve, 100))
+        await flushTranscriptWrites()
+      } catch (reason) {
+        transcriptionError = reason
+        setRuntimeError(reason instanceof Error ? reason.message : String(reason))
+      }
+      await finishRecordingSession(sessionId, durationSeconds)
+      activeSessionRef.current = null
       recordingStartedAt.current = null
     }
     await setModelManagerActive('none')
     if (appSettings.sequentialModelLoading) {
       window.setTimeout(() => {
-        if (asr.status.modelLoaded) {
-          void asr.unload().catch(() => undefined)
+        if (asrStatusRef.current.modelLoaded) {
+          void unloadAsrModel().catch(() => undefined)
         }
       }, appSettings.modelUnloadDelaySeconds * 1000)
     }
-  }, [activeSessionId, appSettings, audio, asr])
+    if (transcriptionError) throw transcriptionError
+  }, [appSettings, flushTranscriptWrites, stopAudioCapture, unloadAsrModel])
 
   useEffect(() => {
     void emit('capture-starting', captureStarting).catch((reason: unknown) => {
@@ -459,11 +512,15 @@ function MainApp() {
   }, [captureStarting])
 
   useEffect(() => {
+    if (!isDesktopApp) return
     let active = true
     let unlisten: (() => void) | undefined
     void listen('capture-overlay-toggle', () => {
-      if (captureStartingRef.current) return
-      const recording = activeSessionId !== null || audio.status.state === 'capturing'
+      if (captureStartingRef.current) {
+        captureStartCancelledRef.current = true
+        return
+      }
+      const recording = activeSessionRef.current !== null || audio.status.state === 'capturing'
       const action = recording ? stopRecording : startRecording
       void action().catch((reason: unknown) => {
         const message = reason instanceof Error ? reason.message : String(reason)
@@ -482,7 +539,45 @@ function MainApp() {
       active = false
       unlisten?.()
     }
-  }, [activeSessionId, audio.status.state, startRecording, stopRecording])
+  }, [audio.status.state, isDesktopApp, startRecording, stopRecording])
+
+  useEffect(() => {
+    if (!isDesktopApp) return
+    let active = true
+    let unlisten: (() => void) | undefined
+    void listen<'start' | 'stop' | 'toggle'>('capture-hotkey-action', (event) => {
+      if (event.payload === 'toggle') {
+        if (captureStartingRef.current) {
+          captureStartCancelledRef.current = true
+          return
+        }
+        const recording = activeSessionRef.current !== null || audio.status.state === 'capturing'
+        const action = recording ? stopRecording : startRecording
+        void action().catch((reason: unknown) => {
+          if (active) setRuntimeError(reason instanceof Error ? reason.message : String(reason))
+        })
+      } else if (event.payload === 'start') {
+        void startRecording().catch((reason: unknown) => {
+          if (active) setRuntimeError(reason instanceof Error ? reason.message : String(reason))
+        })
+      } else if (captureStartingRef.current) {
+        captureStartCancelledRef.current = true
+      } else {
+        void stopRecording().catch((reason: unknown) => {
+          if (active) setRuntimeError(reason instanceof Error ? reason.message : String(reason))
+        })
+      }
+    }).then((stop) => {
+      if (active) unlisten = stop
+      else stop()
+    }).catch((reason: unknown) => {
+      if (active) setRuntimeError(reason instanceof Error ? reason.message : String(reason))
+    })
+    return () => {
+      active = false
+      unlisten?.()
+    }
+  }, [audio.status.state, isDesktopApp, startRecording, stopRecording])
 
   const showCaptureOverlay = useCallback(async () => {
     setRuntimeError(null)
@@ -529,7 +624,6 @@ function MainApp() {
         ) : null}
         <div className="workspace-shell" data-debug-name="Layout / Workspace and status bar">
           <section className="workspace" data-debug-name="Layout / Scrollable content">
-            <Suspense fallback={<div className="page-loading" role="status">…</div>}>
             {page === 'home' ? (
               <HomePage
                 databaseStatus={databaseStatus}
@@ -562,6 +656,7 @@ function MainApp() {
                 }}
                 onStartCapture={startRecording}
                 onStopCapture={stopRecording}
+                onCancelCapturePreparation={stopRecording}
                 captureStarting={captureStarting}
                 onOpenCaptureOverlay={showCaptureOverlay}
               />
@@ -573,12 +668,11 @@ function MainApp() {
                 settings={appSettings}
                 settingsLoaded={settingsLoaded}
                 isDesktopApp={isDesktopApp}
-                voiceTranscript={asr.transcripts
-                  .filter((segment) => segment.isFinal)
-                  .map((segment) => segment.text)
-                  .join('\n')}
                 onStartVoiceAnswer={startRecording}
-                onStopVoiceAnswer={stopRecording}
+                onStopVoiceAnswer={async () => {
+                  await stopRecording()
+                  return finalTranscript()
+                }}
               />
             ) : null}
             {page === 'projects' ? (
@@ -621,7 +715,6 @@ function MainApp() {
                 gpuMemoryTotalBytes={resourceMetrics?.gpuMemoryTotalBytes ?? null}
               />
             ) : null}
-            </Suspense>
           </section>
           <ResourceStatusBar
             metrics={resourceMetrics}

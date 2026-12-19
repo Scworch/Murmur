@@ -1,9 +1,9 @@
 use std::sync::{
-    Arc, Mutex,
+    Arc,
     atomic::{AtomicBool, Ordering},
 };
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
-use tauri::Manager;
+use tauri::{Emitter, Manager};
 
 mod asr;
 mod audio;
@@ -16,66 +16,19 @@ mod thought;
 
 #[derive(Clone)]
 struct RecordingHotkeyState {
-    audio_settings: Arc<Mutex<audio::AudioSettings>>,
     push_toggle: Arc<AtomicBool>,
     push_active: Arc<AtomicBool>,
 }
 
 impl RecordingHotkeyState {
-    fn update(
-        &self,
-        device_id: Option<String>,
-        vad_enabled: bool,
-        vad_threshold: f32,
-        vad_silence_duration_ms: u32,
-        vad_pre_roll_ms: u32,
-        vad_post_roll_ms: u32,
-        toggle_mode: bool,
-    ) -> Result<(), String> {
-        let mut settings = self
-            .audio_settings
-            .lock()
-            .map_err(|_| "Recording hotkey settings lock is unavailable.".to_string())?;
-        *settings = audio::AudioSettings {
-            device_id,
-            vad_enabled,
-            vad_threshold,
-            vad_silence_duration_ms,
-            vad_pre_roll_ms,
-            vad_post_roll_ms,
-        };
+    fn update(&self, toggle_mode: bool) {
         self.push_toggle.store(toggle_mode, Ordering::Release);
-        Ok(())
-    }
-
-    fn settings(&self) -> Result<audio::AudioSettings, String> {
-        self.audio_settings
-            .lock()
-            .map(|settings| settings.clone())
-            .map_err(|_| "Recording hotkey settings lock is unavailable.".to_string())
     }
 }
 
 #[tauri::command]
-fn configure_recording_hotkey(
-    state: tauri::State<'_, RecordingHotkeyState>,
-    device_id: Option<String>,
-    vad_enabled: bool,
-    vad_threshold: f32,
-    vad_silence_duration_ms: u32,
-    vad_pre_roll_ms: u32,
-    vad_post_roll_ms: u32,
-    toggle_mode: bool,
-) -> Result<(), String> {
-    state.update(
-        device_id,
-        vad_enabled,
-        vad_threshold,
-        vad_silence_duration_ms,
-        vad_pre_roll_ms,
-        vad_post_roll_ms,
-        toggle_mode,
-    )
+fn configure_recording_hotkey(state: tauri::State<'_, RecordingHotkeyState>, toggle_mode: bool) {
+    state.update(toggle_mode);
 }
 
 #[derive(Clone, serde::Serialize)]
@@ -143,11 +96,12 @@ fn toggle_capture_overlay(app: tauri::AppHandle) -> Result<(), String> {
             .map_err(|error| format!("Could not check the capture overlay visibility: {error}"))?;
         return if visible {
             window
-                .close()
-                .map_err(|error| format!("Could not close the capture overlay: {error}"))
+                .hide()
+                .map_err(|error| format!("Could not hide the capture overlay: {error}"))
         } else {
             window
                 .show()
+                .and_then(|()| window.set_focus())
                 .map_err(|error| format!("Could not show the capture overlay: {error}"))
         };
     }
@@ -155,15 +109,16 @@ fn toggle_capture_overlay(app: tauri::AppHandle) -> Result<(), String> {
     tauri::WebviewWindowBuilder::new(
         &app,
         "capture-overlay",
-        tauri::WebviewUrl::App("index.html?capture-overlay=1".into()),
+        tauri::WebviewUrl::App("index.html".into()),
     )
-    .background_color(tauri::webview::Color(13, 17, 23, 255))
+    .background_color(tauri::webview::Color(15, 18, 21, 255))
     .title("Murmur Capture")
-    .inner_size(320.0, 100.0)
-    .min_inner_size(280.0, 88.0)
-    .max_inner_size(420.0, 140.0)
+    .inner_size(320.0, 120.0)
+    .min_inner_size(280.0, 108.0)
+    .max_inner_size(420.0, 160.0)
     .resizable(false)
     .decorations(false)
+    .visible(true)
     .always_on_top(true)
     .skip_taskbar(true)
     .build()
@@ -441,33 +396,25 @@ pub fn run() {
                             match event.state {
                                 tauri_plugin_global_shortcut::ShortcutState::Pressed => {
                                     if control.push_toggle.load(Ordering::Acquire) {
-                                        let currently_active = control.push_active.load(Ordering::Acquire);
-                                        if currently_active {
-                                            if let Some(audio) = app.try_state::<audio::AudioService>() {
-                                                let _ = audio.stop();
-                                            }
-                                            control.push_active.store(false, Ordering::Release);
-                                        } else {
-                                            if let Some(audio) = app.try_state::<audio::AudioService>()
-                                                && let Ok(settings) = control.settings()
-                                            {
-                                                let _ = audio.start(app.clone(), settings);
-                                            }
-                                            control.push_active.store(true, Ordering::Release);
+                                        if !control.push_active.swap(true, Ordering::AcqRel)
+                                            && let Err(error) = app.emit("capture-hotkey-action", "toggle")
+                                        {
+                                            log::error!("Could not send global capture shortcut action: {error}");
                                         }
-                                    } else if let Some(audio) = app.try_state::<audio::AudioService>()
-                                        && let Ok(settings) = control.settings()
-                                    {
-                                        let _ = audio.start(app.clone(), settings);
-                                        control.push_active.store(true, Ordering::Release);
+                                    } else if !control.push_active.swap(true, Ordering::AcqRel) {
+                                        if let Err(error) = app.emit("capture-hotkey-action", "start") {
+                                            log::error!("Could not start capture from the global shortcut: {error}");
+                                            control.push_active.store(false, Ordering::Release);
+                                        }
                                     }
                                 }
                                 tauri_plugin_global_shortcut::ShortcutState::Released => {
-                                    if !control.push_toggle.load(Ordering::Acquire)
-                                        && control.push_active.swap(false, Ordering::AcqRel)
-                                        && let Some(audio) = app.try_state::<audio::AudioService>()
-                                    {
-                                        let _ = audio.stop();
+                                    if control.push_toggle.load(Ordering::Acquire) {
+                                        control.push_active.store(false, Ordering::Release);
+                                    } else if control.push_active.swap(false, Ordering::AcqRel) {
+                                        if let Err(error) = app.emit("capture-hotkey-action", "stop") {
+                                            log::error!("Could not stop capture from the global shortcut: {error}");
+                                        }
                                     }
                                 }
                             }
@@ -481,6 +428,7 @@ pub fn run() {
             get_runtime_status,
             configure_recording_hotkey,
             asr::get_asr_status,
+            asr::wait_for_asr_idle,
             asr::get_asr_capabilities,
             asr::select_asr_provider,
             asr::download_asr_model,
@@ -593,14 +541,6 @@ pub fn run() {
                 ai_runtime: CapabilityStatus::not_implemented("AI runtime not implemented"),
             });
             app.manage(RecordingHotkeyState {
-                audio_settings: Arc::new(Mutex::new(audio::AudioSettings {
-                    device_id: None,
-                    vad_enabled: true,
-                    vad_threshold: 0.5,
-                    vad_silence_duration_ms: 600,
-                    vad_pre_roll_ms: 240,
-                    vad_post_roll_ms: 120,
-                })),
                 push_toggle: Arc::new(AtomicBool::new(false)),
                 push_active: Arc::new(AtomicBool::new(false)),
             });

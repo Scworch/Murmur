@@ -83,7 +83,6 @@ function CaptureOverlayContent({ preferenceError }: { preferenceError: string | 
       <button
         type="button"
         className={`capture-overlay-toggle${capturing ? ' is-live' : ''}`}
-        disabled={captureStarting || audioStatus.state === 'starting'}
         onClick={toggleCapture}
       >
         {captureStarting || audioStatus.state === 'starting'
@@ -93,7 +92,7 @@ function CaptureOverlayContent({ preferenceError }: { preferenceError: string | 
             : <Mic size={16} aria-hidden="true" />}
         <span>
           {captureStarting
-            ? t('Loading speech model…')
+            ? t('Cancel preparation')
             : audioStatus.state === 'starting'
               ? t('Starting…')
               : t(capturing ? 'Stop capture' : 'Start capture')}

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { listen, type UnlistenFn } from '@tauri-apps/api/event'
 import {
   downloadAsrModel,
@@ -32,13 +32,19 @@ const INITIAL_STATUS: AsrStatus = {
   error: null,
 }
 
-export function useAsr(isDesktopApp: boolean, activeSessionId: number | null) {
+export function useAsr(
+  isDesktopApp: boolean,
+  activeSessionRef: { current: number | null },
+) {
   const [status, setStatus] = useState(INITIAL_STATUS)
   const [statusState, setStatusState] = useState<LoadStatus>(isDesktopApp ? 'loading' : 'unavailable')
   const [capabilities, setCapabilities] = useState<AsrCapabilities | null>(null)
   const [capabilitiesState, setCapabilitiesState] = useState<LoadStatus>(isDesktopApp ? 'loading' : 'unavailable')
   const [transcripts, setTranscripts] = useState<TranscriptUpdate[]>([])
   const [error, setError] = useState<string | null>(null)
+  const transcriptsRef = useRef<TranscriptUpdate[]>([])
+  const transcriptWritesRef = useRef<Promise<void>>(Promise.resolve())
+  const transcriptWriteErrorRef = useRef<string | null>(null)
 
   useEffect(() => {
     if (!isDesktopApp) return
@@ -55,16 +61,21 @@ export function useAsr(isDesktopApp: boolean, activeSessionId: number | null) {
       }),
       listen<TranscriptUpdate>('asr-transcript-update', (event) => {
         if (!active) return
-        setTranscripts((current) => {
-          const next = current.filter((entry) => entry.segmentId !== event.payload.segmentId)
-          next.push(event.payload)
-          next.sort((left, right) => left.startMs - right.startMs)
-          return next.slice(-50)
-        })
-        if (activeSessionId !== null) {
-          void upsertTranscriptSegment(activeSessionId, event.payload).catch((reason: unknown) => {
-            setError(reason instanceof Error ? reason.message : 'Could not save transcript segment.')
-          })
+        const next = transcriptsRef.current
+          .filter((entry) => entry.segmentId !== event.payload.segmentId)
+        next.push(event.payload)
+        next.sort((left, right) => right.startMs - left.startMs || right.segmentId - left.segmentId)
+        transcriptsRef.current = next.slice(0, 50)
+        setTranscripts(transcriptsRef.current)
+        const sessionId = activeSessionRef.current
+        if (sessionId !== null) {
+          transcriptWritesRef.current = transcriptWritesRef.current
+            .then(() => upsertTranscriptSegment(sessionId, event.payload))
+            .catch((reason: unknown) => {
+              const message = reason instanceof Error ? reason.message : 'Could not save transcript segment.'
+              transcriptWriteErrorRef.current = message
+              setError(message)
+            })
         }
       }),
       listen<string>('asr-error', (event) => {
@@ -104,7 +115,30 @@ export function useAsr(isDesktopApp: boolean, activeSessionId: number | null) {
       active = false
       unlistenFunctions.forEach((unlistenEvent) => unlistenEvent())
     }
-  }, [activeSessionId, isDesktopApp])
+  }, [activeSessionRef, isDesktopApp])
+
+  const clearTranscripts = useCallback(() => {
+    transcriptsRef.current = []
+    transcriptWriteErrorRef.current = null
+    setTranscripts([])
+  }, [])
+
+  const flushTranscriptWrites = useCallback(async () => {
+    await transcriptWritesRef.current
+    if (transcriptWriteErrorRef.current) {
+      throw new Error(transcriptWriteErrorRef.current)
+    }
+  }, [])
+
+  const finalTranscript = useCallback(
+    () => transcriptsRef.current
+      .filter((entry) => entry.isFinal && entry.text.trim())
+      .slice()
+      .sort((left, right) => left.startMs - right.startMs || left.segmentId - right.segmentId)
+      .map((entry) => entry.text)
+      .join('\n'),
+    [],
+  )
 
   const download = useCallback(async () => {
     setError(null)
@@ -169,6 +203,9 @@ export function useAsr(isDesktopApp: boolean, activeSessionId: number | null) {
     capabilities,
     capabilitiesState,
     transcripts,
+    clearTranscripts,
+    flushTranscriptWrites,
+    finalTranscript,
     error,
     download,
     load,

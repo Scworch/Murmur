@@ -19,6 +19,11 @@ export async function getAsrStatus(): Promise<AsrStatus> {
   return invoke<AsrStatus>('get_asr_status')
 }
 
+export async function waitForAsrIdle(): Promise<void> {
+  assertDesktopApp()
+  return invoke<void>('wait_for_asr_idle')
+}
+
 export async function getAsrCapabilities(): Promise<AsrCapabilities> {
   assertDesktopApp()
   return invoke<AsrCapabilities>('get_asr_capabilities')

@@ -14,6 +14,11 @@ pub fn get_asr_status(asr: State<'_, AsrService>) -> Result<AsrStatus, String> {
 }
 
 #[tauri::command]
+pub async fn wait_for_asr_idle(asr: State<'_, AsrService>) -> Result<(), String> {
+    asr.wait_for_transcriptions().await
+}
+
+#[tauri::command]
 pub fn get_asr_capabilities(asr: State<'_, AsrService>) -> AsrCapabilities {
     asr.capabilities()
 }

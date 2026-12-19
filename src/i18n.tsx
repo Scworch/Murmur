@@ -251,13 +251,19 @@ const russianMessages: Record<string, string> = {
   'Start capture': 'Начать захват',
   'Preparing capture': 'Подготовка захвата',
   'Preparing capture…': 'Подготовка захвата…',
+  'Cancel preparation': 'Отменить подготовку',
+  'Cancel capture preparation': 'Отменить подготовку захвата',
   'Loading speech model…': 'Загрузка модели распознавания речи…',
   'Load the selected speech model in Settings before starting capture.':
     'Загрузите выбранную модель распознавания речи в настройках перед началом захвата.',
-  'Speech model loading did not finish within 10 minutes.':
-    'Загрузка модели распознавания речи не завершилась за 10 минут.',
+  'Speech model loading did not finish within 3 minutes.':
+    'Загрузка модели распознавания речи не завершилась за 3 минуты.',
+  'ASR did not finish queued transcription within 3 minutes.':
+    'Распознавание речи в очереди не завершилось за 3 минуты.',
+  'No speech was recognized for the voice answer.':
+    'Не удалось распознать речь в голосовом ответе.',
   'Overlay': 'Оверлей',
-  'Show the always-on-top capture control': 'Показать окно захвата поверх остальных',
+  'Toggle the always-on-top capture control': 'Показать или скрыть окно захвата поверх остальных',
   'Close overlay': 'Закрыть оверлей',
   'Download activity': 'Загрузка',
   'Download failed': 'Ошибка загрузки',

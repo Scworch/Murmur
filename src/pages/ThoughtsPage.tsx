@@ -35,9 +35,8 @@ interface ThoughtsPageProps {
   settings: AppSettings
   settingsLoaded: boolean
   isDesktopApp: boolean
-  voiceTranscript: string
   onStartVoiceAnswer: () => Promise<void>
-  onStopVoiceAnswer: () => Promise<void>
+  onStopVoiceAnswer: () => Promise<string>
 }
 
 type ProcessingState = 'idle' | 'preparing' | 'generating' | 'cancelling'
@@ -47,7 +46,6 @@ export function ThoughtsPage({
   settings,
   settingsLoaded,
   isDesktopApp,
-  voiceTranscript,
   onStartVoiceAnswer,
   onStopVoiceAnswer,
 }: ThoughtsPageProps) {
@@ -449,15 +447,26 @@ export function ThoughtsPage({
 
   const toggleVoiceClarification = async () => {
     if (voiceRecording) {
-      await onStopVoiceAnswer()
       setVoiceRecording(false)
-      if (voiceTranscript.trim()) {
-        setClarificationAnswer(voiceTranscript.trim())
+      try {
+        const transcript = (await onStopVoiceAnswer()).trim()
+        if (transcript) {
+          setClarificationAnswer(transcript)
+        } else {
+          setError(t('No speech was recognized for the voice answer.'))
+        }
+      } catch (reason) {
+        setError(errorMessage(reason))
       }
     } else {
       setClarificationAnswer('')
       setVoiceRecording(true)
-      await onStartVoiceAnswer()
+      try {
+        await onStartVoiceAnswer()
+      } catch (reason) {
+        setVoiceRecording(false)
+        setError(errorMessage(reason))
+      }
     }
   }
 
@@ -469,34 +478,43 @@ export function ThoughtsPage({
     setError(null)
     setNotice(null)
     try {
-      await appendThoughtClarification(
+      const savedClarifications = await appendThoughtClarification(
         selectedRecord.id,
         result.clarificationQuestion,
         cleanedAnswer,
       )
-      const clarificationHistory = [
-        `Question: ${result.clarificationQuestion}`,
-        `Answer: ${cleanedAnswer}`,
-      ]
+      const clarificationHistory = savedClarifications.flatMap((entry) => [
+        `Question: ${entry.question}`,
+        `Answer: ${entry.answer}`,
+      ])
+      const projectId = selectedRecord.project_id ?? activeProject?.id ?? null
+      const thoughtProject = projects.find((project) => project.id === projectId) ?? null
+      const thoughtRecentTasks = history
+        .filter((record) => record.project_id === projectId)
+        .map((record) => record.user_corrections || record.generated_prompt || record.cleaned_thought)
+        .filter(Boolean)
+        .slice(0, 5)
       const combinedInput = `${selectedRecord.original_transcript}\n\nClarifications:\n${clarificationHistory.join('\n')}`
       const generated = await processThought(
         combinedInput,
         window.crypto.randomUUID(),
         settings,
-        activeProject?.id ?? null,
-        activeProject?.repository_path ?? null,
-        recentTasks,
+        projectId,
+        thoughtProject?.repository_path ?? null,
+        thoughtRecentTasks,
         clarificationHistory,
       )
       setResult(generated)
       setPromptDraft(generated.generatedPrompt)
-      await createThoughtRecord(
+      const thoughtId = await createThoughtRecord(
         selectedRecord.original_transcript,
         generated,
-        activeRecordProjectId(selectedRecord, activeProject),
+        projectId,
         selectedRecord.session_id,
+        savedClarifications,
       )
-      await refreshHistory()
+      const nextHistory = await refreshHistory()
+      setSelectedRecord(nextHistory.find((record) => record.id === thoughtId) ?? null)
       setNotice(t('Clarification answer applied. The prompt preview was rebuilt.'))
     } catch (reason) {
       setError(errorMessage(reason))
@@ -912,13 +930,6 @@ function formatHistoryDate(value: string, language: 'en' | 'ru'): string {
       dateStyle: 'short',
       timeStyle: 'short',
     })
-}
-
-function activeRecordProjectId(
-  record: ThoughtRecord,
-  activeProject: ProjectRecord | null,
-): number | null {
-  return record.project_id ?? activeProject?.id ?? null
 }
 
 function errorMessage(reason: unknown): string {

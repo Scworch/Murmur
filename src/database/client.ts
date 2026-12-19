@@ -194,11 +194,12 @@ export async function createThoughtRecord(
   result: ThoughtGenerationResult,
   projectId: number | null,
   sessionId: number | null,
+  clarificationHistory: ClarificationEntry[] = [],
 ): Promise<number> {
   const db = await initializeDatabase()
   const status = result.clarificationNeeded ? 'clarification_needed' : 'ready'
   const saved = await db.execute(
-    'INSERT INTO thoughts (original_transcript, cleaned_thought, intent, requirements, constraints, generated_prompt, clarification_question, clarification_summary, clarification_options, status, project_id, session_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+    'INSERT INTO thoughts (original_transcript, cleaned_thought, intent, requirements, constraints, generated_prompt, clarification_question, clarification_summary, clarification_options, clarification_history, status, project_id, session_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
     [
       originalTranscript,
       result.cleanedThought,
@@ -209,6 +210,7 @@ export async function createThoughtRecord(
       result.clarificationQuestion,
       result.clarificationSummary,
       JSON.stringify(result.clarificationOptions),
+      JSON.stringify(clarificationHistory),
       status,
       projectId,
       sessionId,
@@ -235,7 +237,7 @@ export async function appendThoughtClarification(
   thoughtId: number,
   question: string,
   answer: string,
-): Promise<void> {
+): Promise<ClarificationEntry[]> {
   const db = await initializeDatabase()
   const rows = await db.select<Array<{ clarification_history: string }>>(
     'SELECT clarification_history FROM thoughts WHERE id = ?',
@@ -258,6 +260,7 @@ export async function appendThoughtClarification(
     'UPDATE thoughts SET clarification_history = ?, updated_at = datetime(?) WHERE id = ?',
     [JSON.stringify(history), new Date().toISOString(), thoughtId],
   )
+  return history
 }
 
 export async function cancelThoughtClarification(thoughtId: number): Promise<void> {

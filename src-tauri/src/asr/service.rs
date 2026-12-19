@@ -177,6 +177,17 @@ impl AsrService {
             .map_err(|_| "ASR status lock is unavailable.".to_string())
     }
 
+    pub async fn wait_for_transcriptions(&self) -> Result<(), String> {
+        let deadline = Instant::now() + Duration::from_secs(180);
+        while self.inner.queued_segments.load(Ordering::Acquire) > 0 {
+            if Instant::now() >= deadline {
+                return Err("ASR did not finish queued transcription within 3 minutes.".to_string());
+            }
+            tokio::time::sleep(Duration::from_millis(25)).await;
+        }
+        Ok(())
+    }
+
     pub fn storage_status(&self) -> Result<AsrStorageStatus, String> {
         let directory = self
             .inner
