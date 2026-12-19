@@ -44,3 +44,9 @@ export async function closeCaptureOverlay(): Promise<void> {
   if (!isTauri()) throw new Error('The capture overlay is available only in the Murmur desktop app.')
   await invoke('close_capture_overlay')
 }
+
+/** Best-effort diagnostic trail for overlay/capture problems; never throws to callers. */
+export function writeOverlayDiagnostic(message: string): void {
+  if (!isTauri()) return
+  void invoke('write_capture_overlay_diagnostic', { message }).catch(() => undefined)
+}

@@ -1,7 +1,7 @@
 {
   "$schema": "../node_modules/@tauri-apps/cli/config.schema.json",
   "productName": "Murmur",
-  "version": "0.2.12",
+  "version": "0.2.13",
   "identifier": "com.murmur.desktop",
   "build": {
     "frontendDist": "../dist",
@@ -21,6 +21,22 @@
         "resizable": true,
         "fullscreen": false,
         "decorations": true
+      },
+      {
+        "label": "capture-overlay",
+        "title": "Murmur Capture",
+        "width": 320,
+        "height": 120,
+        "minWidth": 280,
+        "minHeight": 108,
+        "maxWidth": 420,
+        "maxHeight": 160,
+        "resizable": false,
+        "decorations": false,
+        "visible": false,
+        "alwaysOnTop": true,
+        "skipTaskbar": true,
+        "backgroundColor": "#0f1215"
       }
     ],
     "security": {

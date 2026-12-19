@@ -31,6 +31,7 @@ import { useAsr } from './hooks/useAsr'
 import { useResourceMetrics } from './hooks/useResourceMetrics'
 import { useElementPicker } from './hooks/useElementPicker'
 import { CaptureOverlay } from './components/CaptureOverlay'
+import { createCaptureCancellation } from './captureCancellation'
 import type {
   BuildInfo,
   LoadStatus,
@@ -386,11 +387,9 @@ function MainApp() {
     if (activeSessionRef.current !== null || captureStartingRef.current) return
     captureStartingRef.current = true
     captureStartCancelledRef.current = false
-    let resolveCancellation!: () => void
-    const cancellation = new Promise<'cancelled'>((resolve) => {
-      resolveCancellation = () => resolve('cancelled')
-    })
-    captureStartCancellationRef.current = resolveCancellation
+    const cancellationController = createCaptureCancellation()
+    const cancellation = cancellationController.signal
+    captureStartCancellationRef.current = cancellationController.cancel
     setCaptureStarting(true)
     setRuntimeError(null)
     clearTranscripts()

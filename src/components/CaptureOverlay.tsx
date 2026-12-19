@@ -1,7 +1,7 @@
-import { useEffect, useState } from 'react'
+import { Component, useEffect, useState, type ErrorInfo, type ReactNode } from 'react'
 import { emitTo, listen } from '@tauri-apps/api/event'
 import { LoaderCircle, Mic, Square, X } from 'lucide-react'
-import { closeCaptureOverlay } from '../commands/runtime'
+import { closeCaptureOverlay, writeOverlayDiagnostic } from '../commands/runtime'
 import { getAudioStatus } from '../commands/audio'
 import { settingsStore } from '../configuration/settings'
 import { InterfaceLanguageProvider } from './InterfaceLanguageProvider'
@@ -125,9 +125,43 @@ function CaptureOverlayContent({ preferenceError }: { preferenceError: string | 
   )
 }
 
+/**
+ * Shows render failures inside the overlay instead of leaving the window blank,
+ * and records them in the persistent log so empty-overlay reports stay diagnosable.
+ */
+class OverlayErrorBoundary extends Component<{ children: ReactNode }, { error: string | null }> {
+  state: { error: string | null } = { error: null }
+
+  static getDerivedStateFromError(error: unknown): { error: string } {
+    return { error: error instanceof Error ? error.message : String(error) }
+  }
+
+  override componentDidCatch(error: Error, info: ErrorInfo): void {
+    console.error('Capture overlay failed to render:', error, info.componentStack)
+    writeOverlayDiagnostic(`overlay render error: ${error.message}`)
+  }
+
+  override render(): ReactNode {
+    if (this.state.error) {
+      return (
+        <div className="capture-overlay-root">
+          <p className="capture-overlay-error" role="alert">
+            {this.state.error}
+          </p>
+        </div>
+      )
+    }
+    return this.props.children
+  }
+}
+
 export function CaptureOverlay() {
   const [language, setLanguage] = useState<InterfaceLanguage>('en')
   const [preferenceError, setPreferenceError] = useState<string | null>(null)
+
+  useEffect(() => {
+    writeOverlayDiagnostic('overlay UI mounted')
+  }, [])
 
   useEffect(() => {
     let active = true
@@ -147,8 +181,10 @@ export function CaptureOverlay() {
   }, [])
 
   return (
-    <InterfaceLanguageProvider language={language}>
-      <CaptureOverlayContent preferenceError={preferenceError} />
-    </InterfaceLanguageProvider>
+    <OverlayErrorBoundary>
+      <InterfaceLanguageProvider language={language}>
+        <CaptureOverlayContent preferenceError={preferenceError} />
+      </InterfaceLanguageProvider>
+    </OverlayErrorBoundary>
   )
 }

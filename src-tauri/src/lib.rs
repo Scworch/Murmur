@@ -85,45 +85,45 @@ fn get_build_info() -> Result<BuildInfo, String> {
     })
 }
 
+/// The overlay window is created at startup from `tauri.conf.json` (hidden) so that
+/// toggling it never creates a webview at runtime. Creating a webview from a command
+/// runs `wry::InnerWebView::new_in_hwnd` on the IPC handler thread, where the WebView2
+/// controller completion callback is never delivered and the call deadlocks, leaving an
+/// empty overlay window and a frozen app. Toggling is therefore a pure show/hide of the
+/// startup-created window: repeat clicks cannot duplicate windows and never depend on
+/// `set_focus` succeeding.
+fn toggle_capture_overlay_window(app: &tauri::AppHandle) -> Result<(), String> {
+    let window = app.get_webview_window("capture-overlay").ok_or_else(|| {
+        log::error!("toggle_capture_overlay: the capture overlay window is missing");
+        "The capture overlay window failed to initialize at startup.".to_string()
+    })?;
+    let visible = window
+        .is_visible()
+        .map_err(|error| format!("Could not check the capture overlay visibility: {error}"))?;
+    log::info!("toggle_capture_overlay: overlay window visible={visible}");
+    if let Err(error) = window.set_always_on_top(true) {
+        log::warn!("toggle_capture_overlay: could not pin the overlay window: {error}");
+    }
+    if visible {
+        window
+            .hide()
+            .map_err(|error| {
+                log::error!("toggle_capture_overlay: could not hide the overlay: {error}");
+                format!("Could not hide the capture overlay: {error}")
+            })
+    } else {
+        window
+            .show()
+            .map_err(|error| {
+                log::error!("toggle_capture_overlay: could not show the overlay: {error}");
+                format!("Could not show the capture overlay: {error}")
+            })
+    }
+}
+
 #[tauri::command]
 fn toggle_capture_overlay(app: tauri::AppHandle) -> Result<(), String> {
-    if let Some(window) = app.get_webview_window("capture-overlay") {
-        window
-            .set_always_on_top(true)
-            .map_err(|error| format!("Could not pin the capture overlay: {error}"))?;
-        let visible = window
-            .is_visible()
-            .map_err(|error| format!("Could not check the capture overlay visibility: {error}"))?;
-        return if visible {
-            window
-                .hide()
-                .map_err(|error| format!("Could not hide the capture overlay: {error}"))
-        } else {
-            window
-                .show()
-                .and_then(|()| window.set_always_on_top(true))
-                .map_err(|error| format!("Could not show the capture overlay: {error}"))
-        };
-    }
-
-    tauri::WebviewWindowBuilder::new(
-        &app,
-        "capture-overlay",
-        tauri::WebviewUrl::App("index.html?capture-overlay".into()),
-    )
-    .background_color(tauri::webview::Color(15, 18, 21, 255))
-    .title("Murmur Capture")
-    .inner_size(320.0, 120.0)
-    .min_inner_size(280.0, 108.0)
-    .max_inner_size(420.0, 160.0)
-    .resizable(false)
-    .decorations(false)
-    .visible(true)
-    .always_on_top(true)
-    .skip_taskbar(true)
-    .build()
-    .map(|_| ())
-    .map_err(|error| format!("Could not create the capture overlay: {error}"))
+    toggle_capture_overlay_window(&app)
 }
 
 #[tauri::command]
@@ -131,6 +131,12 @@ fn close_capture_overlay(window: tauri::WebviewWindow) -> Result<(), String> {
     window
         .hide()
         .map_err(|error| format!("Could not hide the capture overlay: {error}"))
+}
+
+/// Persistent diagnostic trail for overlay/capture problems reported by the UI.
+#[tauri::command]
+fn write_capture_overlay_diagnostic(message: String) {
+    log::info!("capture-overlay: {message}");
 }
 
 #[tauri::command]
@@ -468,7 +474,8 @@ pub fn run() {
             set_start_with_windows,
             get_start_with_windows,
             toggle_capture_overlay,
-            close_capture_overlay
+            close_capture_overlay,
+            write_capture_overlay_diagnostic
         ])
         .setup(|app| {
             use tauri::WindowEvent;
@@ -562,12 +569,41 @@ pub fn run() {
                     .map_err(std::io::Error::other)?,
             );
 
+            let mut log_builder = tauri_plugin_log::Builder::default()
+                .level(log::LevelFilter::Info)
+                .target(tauri_plugin_log::Target::new(
+                    tauri_plugin_log::TargetKind::LogDir {
+                        file_name: Some("murmur".to_string()),
+                    },
+                ));
             if cfg!(debug_assertions) {
-                app.handle().plugin(
-                    tauri_plugin_log::Builder::default()
-                        .level(log::LevelFilter::Info)
-                        .build(),
-                )?;
+                log_builder = log_builder
+                    .target(tauri_plugin_log::Target::new(tauri_plugin_log::TargetKind::Stdout));
+            }
+            app.handle().plugin(log_builder.build())?;
+            log::info!(
+                "Murmur {} started from {}",
+                env!("CARGO_PKG_VERSION"),
+                std::env::current_exe().map(|path| path.to_string_lossy().into_owned()).unwrap_or_else(|_| "unknown".to_string())
+            );
+            if app.get_webview_window("capture-overlay").is_some() {
+                log::info!("capture overlay window initialized at startup");
+            } else {
+                log::error!("capture overlay window was not created at startup");
+            }
+
+            if std::env::var_os("MURMUR_DIAGNOSTIC_AUTO_OVERLAY").is_some() {
+                let diagnostic_app = app.handle().clone();
+                std::thread::spawn(move || {
+                    std::thread::sleep(std::time::Duration::from_secs(5));
+                    log::info!("diagnostic: auto-toggling the capture overlay");
+                    match toggle_capture_overlay_window(&diagnostic_app) {
+                        Ok(()) => log::info!("diagnostic: auto-toggle overlay completed"),
+                        Err(error) => {
+                            log::error!("diagnostic: auto-toggle overlay failed: {error}");
+                        }
+                    }
+                });
             }
             Ok(())
         })
