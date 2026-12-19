@@ -86,9 +86,18 @@ pub fn get_model_manager_status() -> Result<ModelManagerStatus, String> {
         .lock()
         .map_err(|_| "The model manager state is unavailable.".to_string())?;
 
+    #[cfg(windows)]
     let gpu_detected = hypomnesis::device_count()
         .map(|count| count > 0)
         .unwrap_or(false);
+    #[cfg(target_os = "linux")]
+    let gpu_detected = std::process::Command::new("nvidia-smi")
+        .args(["--query-gpu=name", "--format=csv,noheader"])
+        .output()
+        .map(|output| output.status.success() && !output.stdout.is_empty())
+        .unwrap_or(false);
+    #[cfg(not(any(windows, target_os = "linux")))]
+    let gpu_detected = false;
     let gpu_memory_bytes = None;
 
     let detail = match active_model {
