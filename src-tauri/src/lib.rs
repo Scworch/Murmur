@@ -101,7 +101,7 @@ fn toggle_capture_overlay(app: tauri::AppHandle) -> Result<(), String> {
         } else {
             window
                 .show()
-                .and_then(|()| window.set_focus())
+                .and_then(|()| window.set_always_on_top(true))
                 .map_err(|error| format!("Could not show the capture overlay: {error}"))
         };
     }
@@ -109,7 +109,7 @@ fn toggle_capture_overlay(app: tauri::AppHandle) -> Result<(), String> {
     tauri::WebviewWindowBuilder::new(
         &app,
         "capture-overlay",
-        tauri::WebviewUrl::App("capture-overlay.html".into()),
+        tauri::WebviewUrl::App("index.html?capture-overlay".into()),
     )
     .background_color(tauri::webview::Color(15, 18, 21, 255))
     .title("Murmur Capture")
@@ -129,8 +129,8 @@ fn toggle_capture_overlay(app: tauri::AppHandle) -> Result<(), String> {
 #[tauri::command]
 fn close_capture_overlay(window: tauri::WebviewWindow) -> Result<(), String> {
     window
-        .close()
-        .map_err(|error| format!("Could not close the capture overlay: {error}"))
+        .hide()
+        .map_err(|error| format!("Could not hide the capture overlay: {error}"))
 }
 
 #[tauri::command]

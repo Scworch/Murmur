@@ -30,6 +30,7 @@ import { useAudioEngine } from './hooks/useAudioEngine'
 import { useAsr } from './hooks/useAsr'
 import { useResourceMetrics } from './hooks/useResourceMetrics'
 import { useElementPicker } from './hooks/useElementPicker'
+import { CaptureOverlay } from './components/CaptureOverlay'
 import type {
   BuildInfo,
   LoadStatus,
@@ -62,6 +63,7 @@ function MainApp() {
   const recordingStartedAt = useRef<number | null>(null)
   const captureStartingRef = useRef(false)
   const captureStartCancelledRef = useRef(false)
+  const captureStartCancellationRef = useRef<(() => void) | null>(null)
   const audio = useAudioEngine(isDesktopApp, appSettings)
   const asr = useAsr(isDesktopApp, activeSessionRef)
   const asrStatusRef = useRef(asr.status)
@@ -76,6 +78,11 @@ function MainApp() {
   const resourceMetrics = useResourceMetrics(isDesktopApp)
   const elementPicker = useElementPicker(page, appSettings.interfaceLanguage)
   const selectAsrProvider = asr.selectProvider
+
+  const cancelCapturePreparation = useCallback(() => {
+    captureStartCancelledRef.current = true
+    captureStartCancellationRef.current?.()
+  }, [])
 
   const updateSettings = useCallback((updates: Partial<typeof DEFAULT_SETTINGS>) => {
     setAppSettings((current) => ({ ...current, ...updates }))
@@ -379,13 +386,23 @@ function MainApp() {
     if (activeSessionRef.current !== null || captureStartingRef.current) return
     captureStartingRef.current = true
     captureStartCancelledRef.current = false
+    let resolveCancellation!: () => void
+    const cancellation = new Promise<'cancelled'>((resolve) => {
+      resolveCancellation = () => resolve('cancelled')
+    })
+    captureStartCancellationRef.current = resolveCancellation
     setCaptureStarting(true)
     setRuntimeError(null)
     clearTranscripts()
     let sessionId: number | null = null
     let audioStarted = false
     try {
-      const initialAsrStatus = await getAsrStatus()
+      const initialResult = await Promise.race([
+        getAsrStatus().then((status) => ({ status })),
+        cancellation.then(() => ({ cancelled: true as const })),
+      ])
+      if ('cancelled' in initialResult) return
+      const initialAsrStatus = initialResult.status
       if (!initialAsrStatus.modelLoaded) {
         if (!appSettings.sequentialModelLoading || !initialAsrStatus.modelDownloaded) {
           throw new Error('Load the selected speech model in Settings before starting capture.')
@@ -402,7 +419,12 @@ function MainApp() {
         let modelLoaded = false
         while (Date.now() < deadline && !captureStartCancelledRef.current) {
           if (loadRequestError) throw loadRequestError
-          const current = await getAsrStatus()
+          const result = await Promise.race([
+            getAsrStatus().then((status) => ({ status })),
+            cancellation.then(() => ({ cancelled: true as const })),
+          ])
+          if ('cancelled' in result) return
+          const current = result.status
           if (current.modelLoaded) {
             modelLoaded = true
             break
@@ -410,7 +432,10 @@ function MainApp() {
           if (current.state === 'error' || current.error) {
             throw new Error(current.error || current.detail)
           }
-          await new Promise<void>((resolve) => window.setTimeout(resolve, 350))
+          await Promise.race([
+            new Promise<void>((resolve) => window.setTimeout(resolve, 350)),
+            cancellation,
+          ])
         }
         if (captureStartCancelledRef.current) return
         if (!modelLoaded) {
@@ -428,8 +453,22 @@ function MainApp() {
         appSettings.activeProjectId,
       )
       activeSessionRef.current = sessionId
+      if (captureStartCancelledRef.current) {
+        await finishRecordingSession(sessionId, 0)
+        activeSessionRef.current = null
+        sessionId = null
+        return
+      }
       await startAudioCapture()
       audioStarted = true
+      if (captureStartCancelledRef.current) {
+        await stopAudioCapture()
+        audioStarted = false
+        await finishRecordingSession(sessionId, 0)
+        activeSessionRef.current = null
+        sessionId = null
+        return
+      }
       await setModelManagerActive('asr')
       recordingStartedAt.current = Date.now()
       if (captureStartCancelledRef.current) {
@@ -470,6 +509,7 @@ function MainApp() {
     } finally {
       captureStartingRef.current = false
       captureStartCancelledRef.current = false
+      captureStartCancellationRef.current = null
       setCaptureStarting(false)
     }
   }, [
@@ -483,7 +523,7 @@ function MainApp() {
 
   const stopRecording = useCallback(async () => {
     if (captureStartingRef.current) {
-      captureStartCancelledRef.current = true
+      cancelCapturePreparation()
       return
     }
     await stopAudioCapture()
@@ -514,7 +554,7 @@ function MainApp() {
       }, appSettings.modelUnloadDelaySeconds * 1000)
     }
     if (transcriptionError) throw transcriptionError
-  }, [appSettings, flushTranscriptWrites, stopAudioCapture, unloadAsrModel])
+  }, [appSettings, cancelCapturePreparation, flushTranscriptWrites, stopAudioCapture, unloadAsrModel])
 
   useEffect(() => {
     void emit('capture-starting', captureStarting).catch((reason: unknown) => {
@@ -529,7 +569,7 @@ function MainApp() {
     void Promise.all([
       listen('capture-overlay-toggle', () => {
         if (captureStartingRef.current) {
-          captureStartCancelledRef.current = true
+          cancelCapturePreparation()
           return
         }
         const recording = activeSessionRef.current !== null || audio.status.state === 'capturing'
@@ -565,7 +605,7 @@ function MainApp() {
       active = false
       unlisten.forEach((stop) => stop())
     }
-  }, [audio.status.state, isDesktopApp, startRecording, stopRecording])
+  }, [audio.status.state, cancelCapturePreparation, isDesktopApp, startRecording, stopRecording])
 
   useEffect(() => {
     if (!isDesktopApp) return
@@ -574,7 +614,7 @@ function MainApp() {
     void listen<'start' | 'stop' | 'toggle'>('capture-hotkey-action', (event) => {
       if (event.payload === 'toggle') {
         if (captureStartingRef.current) {
-          captureStartCancelledRef.current = true
+          cancelCapturePreparation()
           return
         }
         const recording = activeSessionRef.current !== null || audio.status.state === 'capturing'
@@ -587,7 +627,7 @@ function MainApp() {
           if (active) setRuntimeError(reason instanceof Error ? reason.message : String(reason))
         })
       } else if (captureStartingRef.current) {
-        captureStartCancelledRef.current = true
+        cancelCapturePreparation()
       } else {
         void stopRecording().catch((reason: unknown) => {
           if (active) setRuntimeError(reason instanceof Error ? reason.message : String(reason))
@@ -603,7 +643,7 @@ function MainApp() {
       active = false
       unlisten?.()
     }
-  }, [audio.status.state, isDesktopApp, startRecording, stopRecording])
+  }, [audio.status.state, cancelCapturePreparation, isDesktopApp, startRecording, stopRecording])
 
   const showCaptureOverlay = useCallback(async () => {
     setRuntimeError(null)
@@ -763,6 +803,12 @@ function App() {
     window.addEventListener('contextmenu', preventContextMenu)
     return () => window.removeEventListener('contextmenu', preventContextMenu)
   }, [])
+  if (
+    new URLSearchParams(window.location.search).has('capture-overlay')
+    || (isTauri() && getCurrentWindow().label === 'capture-overlay')
+  ) {
+    return <CaptureOverlay />
+  }
   return <MainApp />
 }
 
