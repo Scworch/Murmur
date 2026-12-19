@@ -434,6 +434,11 @@ export function SettingsPage({
                   <option value="qwen3">{t('Qwen3-ASR · 1.7B')}</option>
                 </select>
               </AudioSettingRow>
+              {settings.asrProvider === 'qwen3' ? (
+                <p className="asr-provider-note" role="note">
+                  {t('Qwen3-ASR detects a dominant language for each audio segment. For speech that switches between Russian and English, Whisper may give more reliable results.')}
+                </p>
+              ) : null}
 
               <AudioSettingRow
                 label="Compute backend"

@@ -21,7 +21,12 @@ interface ElementPickerControls {
 
 function gigabytes(bytes: number | null): string {
   if (bytes === null) return '—'
-  return `${(bytes / 1_000_000_000).toFixed(1)} GB`
+  return `${(bytes / 1_073_741_824).toFixed(1)} GB`
+}
+
+function capacityGigabytes(bytes: number | null): string {
+  if (bytes === null) return '—'
+  return `${Math.round(bytes / 1_073_741_824)} GB`
 }
 
 function processCountLabel(count: number, language: 'en' | 'ru'): string {
@@ -233,8 +238,8 @@ export function ResourceStatusBar({
   const ramPercent = memoryPercent(metrics?.ramBytes ?? null, metrics?.ramTotalBytes ?? null)
   const vramPercent = memoryPercent(metrics?.gpuMemoryBytes ?? null, metrics?.gpuMemoryTotalBytes ?? null)
   const vramUsage = metrics?.gpuMemoryBytes === null || metrics?.gpuMemoryBytes === undefined
-    ? `— / ${gigabytes(metrics?.gpuMemoryTotalBytes ?? null)}`
-    : `${gigabytes(metrics.gpuMemoryBytes)} / ${gigabytes(metrics.gpuMemoryTotalBytes)}`
+    ? `— / ${capacityGigabytes(metrics?.gpuMemoryTotalBytes ?? null)}`
+    : `${gigabytes(Math.min(metrics.gpuMemoryBytes, metrics.gpuMemoryTotalBytes ?? metrics.gpuMemoryBytes))} / ${capacityGigabytes(metrics.gpuMemoryTotalBytes)}`
   const gpuUsage = unavailable
     ? '—'
     : `${metrics.gpuPercent === null ? '—' : `${metrics.gpuPercent.toFixed(1)}%`} · VRAM ${vramUsage}${vramPercent === null ? '' : ` · ${vramPercent.toFixed(1)}%`}`
@@ -297,7 +302,7 @@ export function ResourceStatusBar({
       </span>
       <span className="resource-status-value">
         <strong>RAM</strong>
-        <span>{unavailable ? '—' : `${gigabytes(metrics.ramBytes)} / ${gigabytes(metrics.ramTotalBytes)}`}</span>
+        <span>{unavailable ? '—' : `${gigabytes(metrics.ramBytes)} / ${capacityGigabytes(metrics.ramTotalBytes)}`}</span>
         {!unavailable && ramPercent !== null ? (
           <strong data-tone={percentageTone(ramPercent)}>{ramPercent.toFixed(1)}%</strong>
         ) : null}

@@ -161,7 +161,7 @@ export function HomePage({
     ? audioDevices.find((device) => device.isDefault)
     : audioDevices.find((device) => device.id === microphone)
   const microphoneDetail = capturing
-    ? `${audioStatus.deviceName ?? t('Microphone')} · ${audioStatus.inputSampleRate ?? 0} Hz`
+    ? audioStatus.deviceName ?? t('Microphone')
     : audioStatus.state === 'error'
       ? t(audioStatus.detail)
       : audioDeviceStatus === 'loading'

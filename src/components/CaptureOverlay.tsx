@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { emit, listen } from '@tauri-apps/api/event'
+import { emitTo, listen } from '@tauri-apps/api/event'
 import { LoaderCircle, Mic, Square, X } from 'lucide-react'
 import { closeCaptureOverlay } from '../commands/runtime'
 import { getAudioStatus } from '../commands/audio'
@@ -58,7 +58,7 @@ function CaptureOverlayContent({ preferenceError }: { preferenceError: string | 
   const capturing = audioStatus.state === 'capturing'
   const toggleCapture = () => {
     setError(null)
-    void emit('capture-overlay-toggle').catch((reason: unknown) => {
+    void emitTo('main', 'capture-overlay-toggle').catch((reason: unknown) => {
       setError(reason instanceof Error ? reason.message : String(reason))
     })
   }

@@ -37,9 +37,13 @@ interface LlmSettingsSectionProps {
 }
 
 function bytesLabel(bytes: number): string {
-  if (bytes >= 1_000_000_000) return `${(bytes / 1_000_000_000).toFixed(1)} GB`
-  if (bytes >= 1_000_000) return `${(bytes / 1_000_000).toFixed(0)} MB`
+  if (bytes >= 1_073_741_824) return `${(bytes / 1_073_741_824).toFixed(1)} GB`
+  if (bytes >= 1_048_576) return `${(bytes / 1_048_576).toFixed(0)} MB`
   return `${bytes} B`
+}
+
+function capacityBytesLabel(bytes: number): string {
+  return `${Math.round(bytes / 1_073_741_824)} GB`
 }
 
 function catalogMemoryLabel(gibibytes: number): string {
@@ -547,7 +551,7 @@ export function LlmSettingsSection({
                     : 'LLM active')}</strong>
               </div>
               <div><span>{t('Operation queue')}</span><strong>{modelManagerStatus.queueLength}</strong></div>
-              <div><span>{t('Available RAM')}</span><strong>{bytesLabel(modelManagerStatus.ramAvailableBytes)} / {bytesLabel(modelManagerStatus.ramTotalBytes)}</strong></div>
+              <div><span>{t('Available RAM')}</span><strong>{bytesLabel(modelManagerStatus.ramAvailableBytes)} / {capacityBytesLabel(modelManagerStatus.ramTotalBytes)}</strong></div>
               <div><span>{t('GPU memory')}</span><strong>{gpuMemoryTotalBytes ? bytesLabel(gpuMemoryTotalBytes) : t('Unavailable')}</strong></div>
               <small>{t(modelManagerStatus.detail)}</small>
             </div>

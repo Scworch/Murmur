@@ -463,7 +463,8 @@ function MainApp() {
     let unlisten: (() => void) | undefined
     void listen('capture-overlay-toggle', () => {
       if (captureStartingRef.current) return
-      const action = activeSessionId === null ? startRecording : stopRecording
+      const recording = activeSessionId !== null || audio.status.state === 'capturing'
+      const action = recording ? stopRecording : startRecording
       void action().catch((reason: unknown) => {
         const message = reason instanceof Error ? reason.message : String(reason)
         setRuntimeError(message)
@@ -481,7 +482,7 @@ function MainApp() {
       active = false
       unlisten?.()
     }
-  }, [activeSessionId, startRecording, stopRecording])
+  }, [activeSessionId, audio.status.state, startRecording, stopRecording])
 
   const showCaptureOverlay = useCallback(async () => {
     setRuntimeError(null)
@@ -638,7 +639,17 @@ function MainApp() {
 }
 
 function App() {
-  if (isTauri() && getCurrentWindow().label === 'capture-overlay') {
+  useEffect(() => {
+    const preventContextMenu = (event: MouseEvent) => event.preventDefault()
+    window.addEventListener('contextmenu', preventContextMenu)
+    return () => window.removeEventListener('contextmenu', preventContextMenu)
+  }, [])
+
+  if (
+    isTauri()
+    && (getCurrentWindow().label === 'capture-overlay'
+      || new URLSearchParams(window.location.search).has('capture-overlay'))
+  ) {
     return <CaptureOverlay />
   }
   return <MainApp />

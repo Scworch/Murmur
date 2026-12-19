@@ -143,9 +143,10 @@ fn monitor_resources(app: AppHandle, stop: Arc<AtomicBool>) {
         let gpu_percent = gpu_usage_by_pid
             .as_ref()
             .map(|usage| usage.values().sum::<f32>().clamp(0.0, 100.0));
-        let gpu_memory_bytes = cached_gpu_memory
-            .as_ref()
-            .map(|memory_by_pid| memory_by_pid.values().copied().sum());
+        let gpu_memory_bytes = cached_gpu_memory.as_ref().map(|memory_by_pid| {
+            let used: u64 = memory_by_pid.values().copied().sum();
+            cached_gpu_total_memory.map_or(used, |total| used.min(total))
+        });
         let mut processes: Vec<_> = process_tree
             .iter()
             .filter_map(|pid| {
@@ -163,9 +164,10 @@ fn monitor_resources(app: AppHandle, stop: Arc<AtomicBool>) {
                         .as_ref()
                         .map(|usage| usage.get(&pid_u32).copied().unwrap_or(0.0)),
                     ram_bytes: process.memory(),
-                    gpu_memory_bytes: cached_gpu_memory
-                        .as_ref()
-                        .map(|memory_by_pid| memory_by_pid.get(&pid_u32).copied().unwrap_or(0)),
+                    gpu_memory_bytes: cached_gpu_memory.as_ref().map(|memory_by_pid| {
+                        let used = memory_by_pid.get(&pid_u32).copied().unwrap_or(0);
+                        cached_gpu_total_memory.map_or(used, |total| used.min(total))
+                    }),
                 })
             })
             .collect();
@@ -269,15 +271,22 @@ fn gpu_memory_for_processes(pids: &HashSet<u32>) -> Result<Option<HashMap<u32, u
     }
 
     let mut memory_by_pid = HashMap::new();
+    let mut selected_adapter_usage = 0_u64;
     let mut found_device = false;
     let mut failures = Vec::new();
     for device_index in 0..device_count {
         match hypomnesis::gpu_processes(device_index) {
             Ok(entries) => {
                 found_device = true;
+                let mut adapter_memory_by_pid = HashMap::new();
                 for entry in entries.iter().filter(|entry| pids.contains(&entry.pid)) {
-                    let memory = memory_by_pid.entry(entry.pid).or_insert(0_u64);
+                    let memory = adapter_memory_by_pid.entry(entry.pid).or_insert(0_u64);
                     *memory = memory.saturating_add(entry.used_bytes);
+                }
+                let adapter_usage = adapter_memory_by_pid.values().copied().sum();
+                if adapter_usage > selected_adapter_usage {
+                    selected_adapter_usage = adapter_usage;
+                    memory_by_pid = adapter_memory_by_pid;
                 }
             }
             Err(error) => {
@@ -327,14 +336,34 @@ mod gpu {
             };
             let description = unsafe { adapter.GetDesc1() }
                 .map_err(|error| format!("Could not read adapter memory: {error}"))?;
-            total_bytes = total_bytes.saturating_add(description.DedicatedVideoMemory as u64);
+            total_bytes = total_bytes.max(description.DedicatedVideoMemory as u64);
             index = index.saturating_add(1);
         }
-        if total_bytes == 0 {
+        let reported_bytes = nvidia_smi_total_memory_bytes().unwrap_or(total_bytes);
+        if reported_bytes == 0 {
             Err("No dedicated GPU memory was reported by the display adapters.".to_string())
         } else {
-            Ok(total_bytes)
+            Ok(reported_bytes)
         }
+    }
+
+    fn nvidia_smi_total_memory_bytes() -> Option<u64> {
+        let mut command = std::process::Command::new("nvidia-smi");
+        command.args(["--query-gpu=memory.total", "--format=csv,noheader,nounits"]);
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::CommandExt;
+            command.creation_flags(0x08000000);
+        }
+        let output = command.output().ok()?;
+        if !output.status.success() {
+            return None;
+        }
+        String::from_utf8_lossy(&output.stdout)
+            .lines()
+            .filter_map(|line| line.trim().parse::<u64>().ok())
+            .max()
+            .map(|mib| mib.saturating_mul(1_000_000))
     }
 
     pub struct GpuEngineCounter {

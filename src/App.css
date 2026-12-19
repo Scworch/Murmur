@@ -1397,8 +1397,15 @@
   padding: 12px 14px;
   border: 1px solid var(--line-strong);
   border-radius: 12px;
+  color: #e2e9f0;
   background: linear-gradient(145deg, #17232d, #0d1117 82%);
   box-shadow: 0 12px 36px rgba(0, 0, 0, .35);
+}
+
+body:has(.capture-overlay-root),
+body:has(.capture-overlay-root) #root {
+  overflow: hidden;
+  background: #0d1117;
 }
 
 .capture-overlay-heading {
@@ -1965,9 +1972,9 @@
 .settings-control-row {
   display: grid;
   min-width: 0;
-  grid-template-columns: minmax(140px, .72fr) minmax(0, 1.28fr);
-  align-items: center;
-  gap: 14px;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: start;
+  gap: 8px;
   padding: 13px 0;
   border-bottom: 1px solid var(--settings-divider);
 }
@@ -1992,6 +1999,16 @@
   color: var(--muted);
   font-size: 11px;
   line-height: 1.45;
+}
+
+.asr-provider-note {
+  margin: 0 0 10px;
+  padding: 9px 11px;
+  border-left: 2px solid var(--info);
+  background: var(--surface-raised);
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1.5;
 }
 
 .settings-control-input { min-width: 0; }

@@ -426,6 +426,8 @@ const russianMessages: Record<string, string> = {
   'Speech & AI': 'Речь и ИИ',
   'Local inference with whisper.cpp': 'Локальное распознавание через whisper.cpp',
   'Local inference with the selected provider': 'Локальное распознавание выбранной моделью',
+  'Qwen3-ASR detects a dominant language for each audio segment. For speech that switches between Russian and English, Whisper may give more reliable results.':
+    'Qwen3-ASR определяет основной язык для каждого аудиофрагмента. Для речи с переключением между русским и английским Whisper может распознать её точнее.',
   'ASR provider': 'Распознаватель речи',
   'Checking local runtime.': 'Проверка локальной среды.',
   'Whisper.cpp · large-v3 Turbo': 'Whisper.cpp · large-v3 Turbo',
